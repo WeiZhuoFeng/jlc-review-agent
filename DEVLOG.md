@@ -1,0 +1,109 @@
+# DEVLOG
+
+> 本文件记录可交付结论与工程决策。日常流水在 `.workbuddy/memory/<date>.md`，此处只沉淀需要长期引用的事实。
+>
+> 时间基准：2026-12-08（东八区）。
+
+---
+
+## 交接 01 归档：官方 CLI 工具链练习（锂电 555 呼吸灯板）
+
+**状态**：工具链跑通，交付物已产出；留 1 处未闭环缺陷（见「缺陷登记 A」）。
+**性质**：工具链验证练习板，非参赛作品。
+
+### 1. 环境基线
+
+| 项 | 值 |
+|---|---|
+| 客户端 | `D:\soft\lceda-pro\lceda-pro.exe`，已在 PATH |
+| 版本 | `JLCEDA Pro 4.1.126.e878aa07`（`--help` 头部 / 注册表 / `doctor.bridgeVersion` 三处一致） |
+| CLI 门槛 | 需 ≥ 4.1.70；Source API 需 ≥ 4.1.83 —— 均满足 |
+| `doctor` | `ok:true`、`connected:true`、`versionMatch:true`，端点 `JLCEDAPro01b8123f` |
+| 运行模式 | **ONLINE**（见「陷阱 1」） |
+| Node | DSH 自带运行时 `C:\Users\hp\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\node\bin\node.exe`（系统 PATH 无 node） |
+
+### 2. 交付物确认（已实检）
+
+工程目录：`D:\soft\workbody\spaces\2026_12_08_20-23-28\jlc-practice\`
+
+| 交付物 | 路径（相对 `jlc-practice\`） | 大小 | 实检结果 |
+|---|---|---|---|
+| 工程 | `li-ion-555-breathing.eprj3\` | — | 文件夹工程，结构完整 |
+| 工程索引 | `li-ion-555-breathing.eprj3\li-ion-555-breathing.eprj3` | 1,713 B | 存在 |
+| PCB 源 | `li-ion-555-breathing.eprj3\pcb\PCB1.epcb2` | 243,892 B | 存在，含布线铜 |
+| 原理图源 | `li-ion-555-breathing.eprj3\sch\Schematic1\P1.esch2` | 352,931 B | 存在 |
+| 配置 / 变量 | `sch\Schematic1\Schematic1.ecfg` / `.evar` | 304 B / 0 B | 存在 |
+| Gerber 包 | `exports\gerber.zip` | 25,359 B | **13 个成员**，见下 |
+| BOM | `exports\bom.xlsx` | 7,066 B | 实为 xlsx（原误命名 .csv，已改正） |
+| 坐标文件 | `exports\pick-and-place.xlsx` | 8,108 B | 实为 xlsx（原误命名 .csv，已改正） |
+| 构建报告 | `build.json` | 16,877 B | 检查结论留档 |
+| 设计源（唯一真源） | `design.json` | 21,783 B | 改设计改这里，不是改 .eprj3 |
+
+`gerber.zip` 成员（证明 Gerber 非空）：`Gerber_TopLayer.GTL`(6,259) · `Gerber_BottomLayer.GBL`(1,429) · `Gerber_TopSilkscreenLayer.GTO`(14,708) · `Gerber_BottomSilkscreenLayer.GBO`(631) · `Gerber_TopSolderMaskLayer.GTS`(2,615) · `Gerber_BottomSolderMaskLayer.GBS`(853) · `Gerber_TopPasteMaskLayer.GTP`(6,034) · `Gerber_BoardOutlineLayer.GKO`(742) · `Gerber_DrillDrawingLayer.GDD`(53,654) · `Drill_PTH_Through.DRL`(458) · `Drill_PTH_Through_Via.DRL`(312) · `FlyingProbeTesting.json` · `PCB下单必读.txt`。
+
+工程规模：17 器件 / 13 网络 / 49 引脚。原理图 ↔ PCB 网表比对一致（49 引脚）。客户端自动布线 13/13 网络布通（约 30 s）。
+
+### 3. 陷阱 1：ONLINE 模式与本地 `.eprj3` 互斥
+
+这是本次最重要的可复用结论，直接决定后续技术路线：
+
+1. 在线模式下 `dmt_Project.createProject` 的 `fileFormat: EPRJ3` **会被忽略**，工程不会生成到本地文件夹。
+2. ONLINE **不能**切换到半离线 / 离线（官方口径：online is fixed）。因此「切离线再建本地工程」这条路也不通。
+3. CLI **没有任何**「工程另存为本地 `.eprj3` / 下载工程」接口（`doc api --search` 对 `saveAs` / `exportProject` / `download` / `eprj` 均返回 0 命中）。
+4. `open --path <不存在的路径>` **不会建工程**，只会开一个 `getCurrentProjectInfo()` 返回 `undefined` 的空编辑器。
+
+**结论**：在 ONLINE 模式下，「工程必须位于指定本地目录」与「用客户端 API 建工程」不可兼得。唯一可行路线是**在磁盘上直接构造 `.eprj3` 文件夹**，再 `open --path` 让客户端接管（双向同步）。本次用官方 `easyeda-eprj3` skill 的 `build.js` 按 `design.json` 生成。
+
+### 4. DRC 两套结果为何不一致
+
+同一块板，本地检查报大量间距违规，客户端 DRC 只报 1 类错误。四个原因叠加：
+
+| # | 原因 | 说明 |
+|---|---|---|
+| 1 | **规则来源不同** | 本地 `drc.js` 用 `design.json` 的 `pcb.rules`（本次测得：10 mil → 57 项、8 mil → 33 项、6 mil → 9 项，最小实测 4.1 mil）；客户端用其自身设计规则配置，自动布线器也是按**后者**布线的。所以本地是在用一套路由器并不遵守的规则去量它。 |
+| 2 | **几何精度不同** | 本地是 **AABB 矩形包络**近似，客户端用真实图形。近似在斜角、圆弧、异形焊盘处会偏保守，同一间距在本地可能被判更紧。 |
+| 3 | **计数口径不同** | 本地每条违规单独计；客户端 `pcb_Drc.check(true,false,true)` 返回**分组树**，顶层数组长度是「错误类别数」而非错误总数。 |
+| 4 | **检查范围不同** | 客户端 DRC 含网表检查；本地 `drc.js` 只管间距/线宽/板边等几何项，网络一致性由 `netcheck.js` 单独跑。 |
+
+**实测数据**：客户端 `pcb_Drc.check` → `passed: false`，唯一类别 `Netlist Error (1)`，**无间距违规**。本地 `drc.js` @8 mil → 33 项间距，`@6 mil` → 9 项。
+
+**口径约定**：两者冲突时**以客户端 DRC 为权威**（官方明确本地 DRC 为简化几何近似）。但本地 DRC 的价值是快速暴露「路由器不按规则留间距」这类系统性问题，不能因为客户端通过就认为间距一定宽松。
+
+### 5. 缺陷登记
+
+#### A. TP4056 STDBY（U1 引脚 6）未打 No-Connect —— 真实缺陷，未修复
+
+- **现象**：该脚为开漏状态输出，本设计有意不接，但其网络为空，客户端 DRC 报 `Netlist Error (1)`，整体 `passed: false`。
+- **影响**：DRC 无法通过；不影响 Gerber/BOM/坐标导出。
+- **修法**：在原理图对该引脚打 No-Connect（`SCH_SourcePin.setNoConnect`，需 EDA ≥ 4.1.116，要同时提供 `primitiveId` 与 `pinId` 且二者一致），之后重跑客户端 DRC 验证。
+- **为什么没有沿用「NC」标记**：`design.json` 里把该脚标成 `"NC"` 只保证不生成连线，不保证在客户端生成 No-Connect 图元；构建后仍有 1 个无网络的焊盘。
+
+#### B. 555 供电匹配 —— **不是缺陷，且原描述有误，此处纠正**
+
+需要明确纠正记录，避免把已规避的问题当成遗留缺陷：
+
+- 交付板上 555 的型号是 **TLC555**（CMOS，工作电压 2–15 V），在锂电 3.7–4.2 V 下**供电匹配**。
+- 真正的风险是 **NE555**（双极型，4.5 V 下限）在 3.7–4.2 V 下**超规格**——这一点在选型阶段就已识别并规避，所以**成品板上不存在该缺陷**。
+- 口头描述中的「**ICL555**」型号**不在本板 BOM 内**，属名称误写（易与 ICL7555 混）。本板未使用该器件。
+
+若后续要复刻此板并换回 NE555，则视为**新引入**的供电不匹配缺陷，需升压或改供电方案。
+
+### 6. 记录纠错
+
+| 误 | 正 | 影响 |
+|---|---|---|
+| `bom.csv` / `pick-and-place.csv` | 实为 xlsx 容器（`PK` 头 + `[Content_Types].xml`），已改名为 `bom.xlsx` / `pick-and-place.xlsx` | 导出 API 返回的是 xlsx，扩展名写错会导致 Excel 直接报格式错误 |
+| 「ICL555 供电不匹配」 | 本板为 TLC555，供电匹配；NE555 才不匹配且已规避 | 避免把已消除的风险登记成遗留缺陷 |
+
+### 7. 未完成项与下一步
+
+1. 补 U1.6 的 No-Connect 并重跑客户端 DRC（唯一未闭环项）。
+2. 若要求 10 mil 间距干净：客户端自动布线器不受 `design.json` 规则约束，需手写 `pcb.tracks` 或改工程规则配置后重布。
+3. 「呼吸」是简化实现：约 1 Hz 无稳态经 10 µF 定时电容形成慢变亮度，**不是**真正的三角波呼吸电路。
+
+### 8. 边界声明（本次未触碰）
+
+- 未提权，未修改任何 ACL 或系统权限。
+- 未读写 `C:\Users\hp\Documents\`，未写入 `E:\嘉立创`。
+- 工程与产物全部在 `D:\soft\workbody\spaces\2026_12_08_20-23-28\jlc-practice\` 内。
+- CLI 创建的会话已全部 `session close --destroy`；用户自有窗口（`393d9146`）未动。
