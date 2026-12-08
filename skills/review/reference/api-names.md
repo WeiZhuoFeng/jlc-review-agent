@@ -1,0 +1,142 @@
+# API 名称对照表（唯一事实来源）
+
+> 本文件只回答一件事：**这个名字到底怎么拼、怎么调、什么版本才有**。
+>
+> 实现代码、封装、参数校验一律不写在这里——那是 `scripts/` 的职责。
+>
+> **验证状态说明**：`实测` = 本机 `lceda-pro 4.1.126` 上实际调用并观察到返回；`文档` = 仅来自官方 CLI / format 文档，未在本机调用。凡标 `文档` 的，实现里首次使用前必须补一次实测。
+
+---
+
+## 一、正确名称总表
+
+### A. CLI 命令（可执行文件 `lceda-pro`）
+
+| 用途 | 真实名称 | 调用形态 | 版本门槛 | 验证状态 |
+|---|---|---|---|---|
+| 端点自检 | `doctor` | `lceda-pro doctor` | ≥ 4.1.70 | 实测 |
+| 查运行模式 | `mode query` | `lceda-pro mode query` | ≥ 4.1.70 | 实测 |
+| 列会话 | `session list` | `lceda-pro session list` | ≥ 4.1.70 | 实测 |
+| 关会话 | `session close` | `lceda-pro session close --session <id> --destroy` | ≥ 4.1.70 | 实测 |
+| 打开本地工程 | `open` | `lceda-pro open --path <dir>.eprj3 [--headless true]` | ≥ 4.1.70 | 实测 |
+| 执行脚本 | `invoke` | `lceda-pro invoke --session <id> --code-file <f.js>` | ≥ 4.1.70 | 实测 |
+| 查 API 文档 | `doc api` | `lceda-pro doc api --class-name <C> [--method-name <m>]` | ≥ 4.1.70 | 实测 |
+| 查格式文档 | `doc format` | `lceda-pro doc format --class-name <T>` | ≥ 4.1.70 | 实测 |
+| 校验源文件 | `format validate` | `lceda-pro format validate --file <x.esch2>` | ≥ 4.1.70 | 文档 |
+
+### B. 工程（`dmt_Project`）
+
+| 用途 | 真实名称 | 调用形态 | 版本门槛 | 验证状态 |
+|---|---|---|---|---|
+| 新建工程 | `createProject` | `eda.dmt_Project.createProject(friendlyName, name?, team?, folder?, desc?)` | ≥ 4.1.70 | 实测（签名） |
+| 打开工程 | `openProject` | `eda.dmt_Project.openProject(projectUuid)` | ≥ 4.1.70 | 文档 |
+| 当前工程信息 | `getCurrentProjectInfo` | `await eda.dmt_Project.getCurrentProjectInfo()` | ≥ 4.1.70 | 实测 |
+| 等待工程树就绪 | `waitForReady` | `await eda.dmt_Project.waitForReady(uuid?, timeoutMs?)` | ≥ 4.1.79 | 文档 |
+
+> **本作品禁用 `createProject`**：ONLINE 模式下 `fileFormat: EPRJ3` 会被忽略，拿不到本地文件夹；CLI 也没有"另存为本地 .eprj3"的接口。工程一律用 `easyeda-eprj3` 的 `build.js` 从 `design.json` 构造，再 `open --path` 打开。
+
+### C. DRC（`pcb_Drc`）
+
+| 用途 | 真实名称 | 调用形态 | 版本门槛 | 验证状态 |
+|---|---|---|---|---|
+| 跑 DRC（唯一判定） | `check` | `await eda.pcb_Drc.check(strict, userInterface, includeVerboseError)` | ≥ 4.1.70 | 实测 |
+| 读当前规则配置 | `getCurrentRuleConfiguration` | `await eda.pcb_Drc.getCurrentRuleConfiguration()` | 文档未标 | 文档 |
+| 存规则配置 | `saveRuleConfiguration` | `await eda.pcb_Drc.saveRuleConfiguration(...)` | 文档未标 | 文档 |
+
+**`check` 的三个参数各是什么**（评审照抄即可）：
+
+| 参数 | 类型 | 传什么 | 为什么 |
+|---|---|---|---|
+| `strict` | boolean | **`true`** | 是否严格检查。当前 PCB 统一为严格模式（官方 remarks 原话），无头调用也传 `true` |
+| `userInterface` | boolean | **`false`** | 是否弹出底部 DRC 面板。无头 / CLI 必须 `false`，否则会尝试呼出 UI 而卡住 |
+| `includeVerboseError` | boolean | **`false`** 取布尔判定；`true` 取明细 | `false` → 直接返回 `boolean`（是否通过），**这是唯一判定依据**；`true` → 返回**分组树**，顶层数组长度是「错误类别数」而不是错误总数，只用于生成证据 |
+
+```js
+// 唯一判定：返回 true / false
+const passed = await eda.pcb_Drc.check(true, false, false);
+
+// 出证据：返回分组树（注意顶层长度是类别数，不是错误数）
+const details = await eda.pcb_Drc.check(true, false, true);
+```
+
+### D. 生产资料与落盘（`pcb_ManufactureData` / `sys_FileSystem`）
+
+| 用途 | 真实名称 | 调用形态 | 版本门槛 | 验证状态 |
+|---|---|---|---|---|
+| Gerber | `getGerberFile` | `await eda.pcb_ManufactureData.getGerberFile()` | ≥ 4.1.70 | 实测 |
+| BOM | `getBomFile` | `await eda.pcb_ManufactureData.getBomFile()` | ≥ 4.1.70 | 实测 |
+| 坐标文件 | `getPickAndPlaceFile` | `await eda.pcb_ManufactureData.getPickAndPlaceFile()` | ≥ 4.1.70 | 实测 |
+| 网表 | `getNetlistFile` | `await eda.pcb_ManufactureData.getNetlistFile()` | ≥ 4.1.70 | 文档 |
+| 无头写盘 | `saveFileToFileSystem` | `await eda.sys_FileSystem.saveFileToFileSystem(uri, fileData, fileName?)` | ≥ 4.1.70 | 实测 |
+| 弹窗保存 | `saveFile` | `await eda.sys_FileSystem.saveFile(fileData, fileName?)` | ≥ 4.1.70 | 实测（**CLI 不可用**） |
+
+### E. Source API（改版执行用）
+
+| 用途 | 真实名称 | 调用形态 | 版本门槛 | 验证状态 |
+|---|---|---|---|---|
+| 打 No-Connect | `setNoConnect` | `await eda.sch_SourcePin.setNoConnect({...})` | ≥ 4.1.116 | 实测（签名）/ 未实调 |
+| 等落盘 | `waitForPersistReady` | `await eda.sch_SourceDocument.waitForPersistReady({projectId, timeoutMs?})` | ≥ 4.1.106 | 文档 |
+| 等画布/读模型一致 | `waitForAllDocsConsistent` | `await eda.sch_Document.waitForAllDocsConsistent({timeoutMs?})` | ≥ 4.1.118 | 文档 |
+| 放器件 | `add` | `await eda.sch_SourcePrimitiveComponent.add({...})` | ≥ 4.1.83 | 文档 |
+
+---
+
+## 二、错误写法对照（照抄会跑不通）
+
+| 错误写法 | 正确写法 | 说明 |
+|---|---|---|
+| `createproject` | `createProject` | 驼峰，`P` 大写 |
+| `pcb_drc.check` | `pcb_Drc.check` | 类名是 `PCB_Drc`，运行时对象是 `pcb_Drc`（大写字头小写域） |
+| `drc_check` | `drc.js` | 本地检查脚本是 `easyeda-eprj3` 的 `scripts/drc.js`，**不是** EDA API |
+| `sch_SourcePin.setNoConnect`（当类名用） | 类名 `SCH_SourcePin` / 运行时 `eda.sch_SourcePin` | 文档类名全大写前缀；运行时对象小写域 |
+| `waitForPersistReady`（当画布屏障） | 落盘用 `waitForPersistReady`，画布/网表一致性用 `waitForAllDocsConsistent` | 两个屏障互不替代 |
+| `saveFile`（当无头写盘） | `saveFileToFileSystem` | `saveFile` 会弹保存对话框，CLI 场景必然失败 |
+
+---
+
+## 三、版本门槛汇总
+
+| 能力 | 最低版本 |
+|---|---|
+| CLI 整体 | 4.1.70 |
+| `dmt_Project.waitForReady` / `DMT_EditorControl.waitForDocumentReady` | 4.1.79 |
+| 原理图 Source 写接口 | 4.1.83 |
+| 经客户端解析系统库器件（`ic`） | 4.1.94 |
+| `SCH_SourceDocument.waitForPersistReady` | 4.1.106 |
+| `SCH_SourcePin.setNoConnect` | 4.1.116 |
+| `SCH_Document.waitForAllDocsConsistent` | 4.1.118 |
+
+---
+
+## 四、判定口径（硬规则）
+
+1. **DRC 通过/失败只认 `pcb_Drc.check(true, false, false)` 的布尔返回值。**
+2. 本地 `drc.js` 的数字一律标 `advisory`，**不得**参与判定。它在同一块板上的表现：10 mil → 57 项、8 mil → 33 项、6 mil → 9 项，而客户端同期只报 1 类 Netlist Error。数字随规则变化，正说明它只能作线索。
+3. 网表一致性用 `netcheck`（原理图 ↔ PCB 逐脚比对），与 DRC 是两件事，不能互相替代。
+4. 任何判定都必须能追到落盘证据（见 `decision-log.schema.json` 的 `evidence[].kind`）。
+
+---
+
+## 五、易混淆点（都是踩过的）
+
+| 坑 | 真相 |
+|---|---|
+| `getBomFile` / `getPickAndPlaceFile` 存成 `.csv` | 返回的是 **xlsx 容器**（`PK` 头 + `[Content_Types].xml`），存 `.csv` 会让 Excel 报格式错误。01 踩过，已改名 `.xlsx` |
+| `open --path` 指向不存在的目录 | **不会建工程**，只开一个空编辑器（`getCurrentProjectInfo()` 返回 `undefined`） |
+| `saveFileToFileSystem` 的 `uri` | 结尾带 `/` 视为**目录**，此时由 `fileName` 决定文件名；否则 `uri` 就是完整文件名 |
+| `pcb_Drc.check` 的返回类型 | 随 `includeVerboseError` 变化：`false`→boolean，`true`→数组（且顶层是类别数） |
+| `createProject` 的 `fileFormat` | 仅半离线/离线生效，ONLINE 下被忽略 |
+| 自动布线器遵守谁的间距 | 遵守工程自身的规则配置，**不遵守** `design.json` 的 `pcb.rules` |
+
+---
+
+## 六、本地脚本（非 EDA API）
+
+来自官方 `easyeda-eprj3` skill，不属于编辑器 API，但实现会调用：
+
+| 脚本 | 作用 | 备注 |
+|---|---|---|
+| `scripts/build.js` | 由 `design.json` 构造 `.eprj3`，支持 `--geometry` / `--plan` / `--report` / `--force` | 工程唯一生成入口 |
+| `scripts/eda.js` | 客户端桥：`doctor` / `netlist` / `sch-drc` / `screenshot` / `pour` / `route` / `run` | `run` 可执行自定义 JS |
+| `scripts/drc.js` | 本地 AABB 近似 DRC | **advisory only** |
+| `scripts/netcheck.js` | 原理图 ↔ PCB 网表比对 | 判定用 |

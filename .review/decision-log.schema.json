@@ -1,0 +1,172 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://github.com/WeiZhuoFeng/jlc-review-agent/.review/decision-log.schema.json",
+  "title": "jlc-review decision log",
+  "description": "审查 Skill 的审批链落盘结构。记录 inspect -> plan -> await_confirm -> apply -> verify 的每一次状态转换，供评审核对「改版建议是否经过人工批准」。本文件只定义结构与合法状态集合；状态转换的合法性判定与追加写入由 scripts/state.py 负责。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "project", "entries"],
+  "properties": {
+    "schemaVersion": {
+      "const": "1.0.0",
+      "description": "结构版本。结构发生不兼容变更时递增。"
+    },
+    "project": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "name"],
+      "properties": {
+        "path": {
+          "type": "string",
+          "pattern": "^(?!/)(?![A-Za-z]:)(?!.*\\.\\.)[A-Za-z0-9._/-]+$",
+          "description": "工程目录相对仓库根目录的路径，正斜杠，例如 examples/li-ion-555-breathing.eprj3。禁止绝对路径、盘符、反斜杠与 ..。"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "工程名，与 .eprj3 文件夹名一致。"
+        }
+      }
+    },
+    "entries": {
+      "type": "array",
+      "description": "只追加的审批链。历史条目一旦写入不得修改或删除，只能在其后追加新条目。由 scripts/state.py 强制。",
+      "items": { "$ref": "#/definitions/entry" }
+    }
+  },
+  "definitions": {
+    "entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["seq", "id", "ts", "state", "fromState", "actor", "target", "evidence"],
+      "properties": {
+        "seq": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "追加序号，从 1 开始严格递增且连续。用于证明条目只追加、未重排。"
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{6,32}$",
+          "description": "条目唯一标识。"
+        },
+        "ts": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$",
+          "description": "ISO 8601 带时区的时间戳，必须显式带 Z 或 +/-HH:MM 偏移，例如 2026-12-08T23:00:51+08:00。不带时区的本地时间不合法。"
+        },
+        "state": {
+          "type": "string",
+          "enum": ["inspect", "plan", "await_confirm", "apply", "verify", "rejected", "aborted"],
+          "description": "本条记录所处的状态。"
+        },
+        "fromState": {
+          "type": ["string", "null"],
+          "enum": ["inspect", "plan", "await_confirm", "apply", "verify", "rejected", "aborted", null],
+          "description": "转换前状态。首条记录为 null。是否构成合法转换由 scripts/state.py 依 x-stateTransitions 判定。"
+        },
+        "actor": {
+          "type": "string",
+          "minLength": 1,
+          "description": "执行该步的主体，建议 form 为 agent:<name> 或 human:<id>。"
+        },
+        "target": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "ref"],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": ["part", "pin", "net", "pad", "track", "document", "deliverable", "project"],
+              "description": "被审查或改动的对象类型。"
+            },
+            "ref": {
+              "type": "string",
+              "minLength": 1,
+              "description": "对象引用，如 U1.6 / net:VBAT / exports/bom.xlsx。"
+            }
+          }
+        },
+        "diffHash": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "description": "改版方案的 diff 摘要。apply 条目必填，且须与对应 await_confirm 条目一致（一致性由 state.py 校验）。"
+        },
+        "evidence": {
+          "type": "array",
+          "description": "证据产物清单。所有判定都必须可回溯到落盘文件。",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["kind", "path", "sha256"],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["client-drc", "local-drc-advisory", "netcheck", "deliverable", "artifact"],
+                "description": "证据种类。local-drc-advisory 仅作参考线索，不得作为通过/失败判定。"
+              },
+              "path": {
+                "type": "string",
+                "minLength": 1,
+                "description": "证据文件相对仓库根目录的路径。"
+              },
+              "sha256": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$",
+                "description": "证据文件内容的 SHA-256。"
+              }
+            }
+          }
+        },
+        "note": {
+          "type": "string",
+          "description": "人工可读的说明。"
+        },
+        "approvedBy": {
+          "type": "string",
+          "minLength": 1,
+          "description": "批准人标识。apply 条目必填。"
+        },
+        "approvalSource": {
+          "type": "string",
+          "enum": ["human-chat", "human-cli", "human-ui", "external-ticket"],
+          "description": "批准来源。apply 条目必填。"
+        }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "state": { "const": "apply" } }, "required": ["state"] },
+          "then": {
+            "required": ["approvedBy", "approvalSource", "diffHash"],
+            "description": "apply 必须携带批准人与批准来源，且必须绑定 diff 摘要。"
+          }
+        }
+      ]
+    }
+  },
+  "x-appendOnly": {
+    "rule": "entries 只追加：已写入条目不得修改、删除或重排；seq 从 1 起严格递增。",
+    "enforcedBy": "scripts/state.py"
+  },
+  "x-stateTransitions": {
+    "description": "合法状态转换白名单。schema 只持有该表作为唯一事实来源；实际放行/拒绝由 scripts/state.py 判定，两者必须一致。",
+    "enforcedBy": "scripts/state.py",
+    "matrix": {
+      "null": ["inspect"],
+      "inspect": ["plan", "aborted"],
+      "plan": ["await_confirm", "aborted"],
+      "await_confirm": ["apply", "rejected", "aborted"],
+      "apply": ["verify", "aborted"],
+      "verify": ["inspect", "aborted"],
+      "rejected": ["plan", "aborted"],
+      "aborted": []
+    },
+    "notes": [
+      "verify 不通过时回到 inspect 重新迭代，而不是直接再 apply。",
+      "apply 只能由 await_confirm 进入，且该条 await_confirm 必带批准信息。",
+      "rejected 表示工程师驳回：回到 plan 重出方案，不能直接 apply，也不能跳过 plan 进入 inspect。",
+      "aborted 为终态，不可再转换。"
+    ]
+  }
+}
