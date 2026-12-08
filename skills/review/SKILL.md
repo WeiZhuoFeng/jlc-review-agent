@@ -1,0 +1,101 @@
+---
+name: review
+description: >-
+  嘉立创 EDA 专业版工程的设计审查与增量改版 Skill。只读检查（DRC/DFM/供应链/叠层/需求一致性）
+  → 生成改版方案 diff 与证据 → 工程师显式批准 → 白名单写入（含工程快照）→ 客户端 DRC 复验。
+  适用于本地 .eprj3 文件夹工程。禁止全自动布局布线、从零生成整板、SPICE 仿真、3D 光追、修改系统权限或 ACL。
+---
+
+# 审查改版 Skill（契约层）
+
+> 本文件是**接口约定与判定口径**，不是实现。实现位于 `scripts/`，调用名一律查 `reference/api-names.md`，本文件不内联 API 拼写。
+>
+> 同一份 SKILL.md 必须能在 DSH 与 WorkBuddy 两个宿主运行：不依赖任一宿主的专有 API，不出现任何机器绝对路径。
+
+---
+
+## 1. 前置自检（每次调用先做，失败即退出）
+
+| 检查 | 判据 | 失败动作 |
+|---|---|---|
+| 客户端可用 | `lceda-pro doctor` 返回 `ok:true` 且 `connected:true` | **报错退出**，提示启动客户端 |
+| 版本达标 | 版本 ≥ 4.1.70 | **报错退出**，提示升级 |
+| 工程存在 | 目标目录下存在 `.eprj3` **文件**（文件夹工程的项目索引） | **报错退出**，提示工程路径无效 |
+| 工程可读 | `.eprj3` 目录内 `sch/`、`pcb/` 至少各有一个文档 | **报错退出** |
+
+**禁止的降级行为**：工程不存在时，不得假装成功，不得自动改用云端工程，不得自行 `createProject` 重建一个"看起来像"的工程。
+
+## 2. 状态机（共 7 态）
+
+`inspect → plan → await_confirm → apply → verify`，`verify` 不通过回到 `inspect` 继续迭代。
+`rejected`（工程师驳回）回到 `plan` 重出方案；`aborted`（失败/异常）为终态。
+
+| 状态 | 指令 | 允许的下一态 |
+|---|---|---|
+| `inspect` | **只读**。跑客户端 DRC、DFM、供应链、叠层、需求一致性检查，全部证据落盘。**此阶段任何文件写入都是违规** | `plan` / `aborted` |
+| `plan` | 把发现的问题转成**可审阅的改版方案**：每条含目标对象、改法、依据、预期效果、风险。生成 `diffHash` 并落盘 diff。不写工程 | `await_confirm` / `aborted` |
+| `await_confirm` | **停下等人**。呈现方案与证据，等待工程师显式批准或驳回。不得自动通过、不得超时放行、不得代填批准人 | `apply`（批准）/ `rejected`（驳回）/ `aborted` |
+| `apply` | 先做**完整工程快照**，再按白名单逐条写入。快照失败即中止。写入后按官方要求等待落盘/画布屏障 | `verify` / `aborted` |
+| `verify` | 复跑**客户端 DRC**（唯一判定）+ 网表比对。通过则结束；不通过回到 `inspect` 重新迭代 | `inspect` / `aborted` |
+| `rejected` | 工程师驳回。**记录驳回理由**，回到 `plan` 重出方案——不是放弃，也不是直接改 | `plan` / `aborted` |
+| `aborted` | 失败或异常终止（自检不过、快照失败、写入异常、复核不可执行等）。**终态，不可再转换**，但必须记录原因与已完成/未完成的部分 | —（终态） |
+
+状态转换的合法矩阵**以 `.review/decision-log.schema.json` 的 `x-stateTransitions` 为唯一事实来源**，由 `scripts/state.py` 放行/拒绝。本表若与 schema 冲突，以 schema 为准并立即修正本表。
+
+## 3. 审批记录（只追加）
+
+- 落盘：`.review/decision-log.json`，结构见 `.review/decision-log.schema.json`。
+- `entries[]` **只追加**：已写入条目不得修改、删除或重排；`seq` 从 1 起严格递增且连续。
+- 每次状态转换写一条；`apply` 条目必须带 `approvedBy`、`approvalSource`、`diffHash`，且 `diffHash` 与对应 `await_confirm` 条目一致。
+- **批准必须来自人**。`approvedBy` 不得由 Agent 自行填写，`approvalSource` 只能是 `human-chat` / `human-cli` / `human-ui` / `external-ticket`。
+
+## 4. 判定口径（硬规则）
+
+| 项 | 唯一判定依据 | 其余 |
+|---|---|---|
+| DRC | 客户端 `pcb_Drc.check`（布尔返回） | 本地 `drc.js` 的数字一律标 `advisory`，**不参与判定** |
+| 网表一致性 | `netcheck`（原理图 ↔ PCB 逐脚比对） | 与 DRC 是两件事，不得互相替代 |
+| DFM | `rules/dfm.json` 阈值 + 脚本判定 | 与 DRC 重叠处，以 DRC 为准 |
+| 供应链 | `rules/supply-chain.json` 的快照数据 | 快照为空或未采集 → **输出"不可判定"**，不得推测 |
+| 叠层/阻抗 | `rules/stackup.json` 与工程叠层设置对照 | 缺数据 → **输出"不可判定"** |
+| 需求一致性 | 网表 + BOM + 需求描述（语义判定） | 必须给出所依据的原文片段 |
+
+任何判定都必须能追溯到 `evidence[]` 里的落盘文件，否则该判定无效。
+
+## 5. 改版边界
+
+**允许**（原理图级）：换料、补上拉/去耦、修网络标签、位号规范化、打 No-Connect 标记。
+**允许**（PCB 局部）：DRC 清零、丝印避让、板框贴合、keepout 调整。
+
+**禁止**（写入 Skill 的硬清单，任何情况不得执行）：
+
+- 全自动布局布线
+- 从零生成整板
+- SPICE 仿真
+- 3D 光追 / 渲染
+- 修改系统权限或 ACL
+- 绕过 `await_confirm` 直接写入
+- 把 `advisory` 数字当作通过/失败结论
+- 在无快照的情况下写入
+- 改动 `.eprj3` 之外的用户文件
+
+## 6. 快照与回滚
+
+- `apply` 前必须快照工程目录（git commit 或目录复制），快照路径记入 `evidence[]`。
+- 快照失败 → 不得进入 `apply`，转 `aborted` 并记录。
+- 写入过程中任一步失败 → 回滚到快照，转 `aborted`，并在记录里写清已回滚。
+- 回滚后必须复跑客户端 DRC，确认回到快照时的状态。
+
+## 7. 平台无关约束
+
+- 不出现机器绝对路径；路径一律仓库相对，或来自环境变量。
+- 不调用 DSH 或 WorkBuddy 任一方的专有 API。
+- 外部依赖仅三项：`lceda-pro` CLI、Node、Python（标准库）。
+- 输出格式为纯文本 / JSON / Markdown，不依赖宿主的富媒体能力。
+
+## 8. 参考
+
+- API 名称与参数：`skills/review/reference/api-names.md`（唯一事实来源）
+- 审批记录结构：`.review/decision-log.schema.json`
+- 规则阈值：`rules/dfm.json`、`rules/stackup.json`、`rules/supply-chain.json`
+- 测试案例：`tests/case1.md` ~ `tests/case3.md`

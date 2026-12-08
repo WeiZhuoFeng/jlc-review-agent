@@ -1,0 +1,56 @@
+{
+  "schemaVersion": "1.0.0",
+  "description": "叠层与阻抗的对照目标。属半确定判定：只有当工程自身声明了叠层参数时才可比较，否则一律输出 indeterminate。",
+  "decision": "semi-deterministic",
+  "units": {
+    "copperThickness": "oz",
+    "thickness": "mm",
+    "impedance": "ohm"
+  },
+  "defaultStackup": {
+    "layers": 2,
+    "material": "FR-4",
+    "copperThickness": 1,
+    "totalThickness": 1.6,
+    "note": "常见两层 1.6mm / 1oz 默认值。若工程声明了不同叠层，以工程声明为准，本默认值仅用于缺省比较。"
+  },
+  "impedanceTargets": [
+    {
+      "id": "IMP-SE-50",
+      "name": "单端 50 欧",
+      "type": "single-ended",
+      "target": 50,
+      "tolerancePct": 10,
+      "applicableWhen": "存在射频或高速单端走线时"
+    },
+    {
+      "id": "IMP-DIFF-90",
+      "name": "差分 90 欧",
+      "type": "differential",
+      "target": 90,
+      "tolerancePct": 10,
+      "applicableWhen": "存在 USB 2.0 等 90 欧差分对时"
+    },
+    {
+      "id": "IMP-DIFF-100",
+      "name": "差分 100 欧",
+      "type": "differential",
+      "target": 100,
+      "tolerancePct": 10,
+      "applicableWhen": "存在以太网 / 100 欧差分对时"
+    }
+  ],
+  "requiredEvidence": {
+    "fields": ["layers", "material", "copperThickness", "totalThickness"],
+    "note": "缺少任一字段即无法做阻抗对照，输出 indeterminate；不得用默认值替工程下结论。"
+  },
+  "decisionPolicy": {
+    "rule": "有工程叠层声明 → 可比较，输出 pass/fail；无声明 → indeterminate 并列出缺失字段。",
+    "forbidden": [
+      "凭默认叠层直接判定阻抗合格",
+      "在缺少介质参数时推算阻抗数值",
+      "把推算值当作实测值写入报告"
+    ]
+  },
+  "knownLimitation": "阻抗的真实值需板厂按实际叠层与工艺确认；本文件只做目标对照，不构成阻抗承诺。"
+}

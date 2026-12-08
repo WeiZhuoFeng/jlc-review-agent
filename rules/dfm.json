@@ -1,0 +1,99 @@
+{
+  "schemaVersion": "1.0.0",
+  "description": "DFM 可制造性规则：只放阈值与判定方式，不放任何具体板的检查结果。阈值随板厂工艺能力变化，使用方应按实际工艺配置覆盖。",
+  "units": {
+    "length": "mil",
+    "angle": "degree"
+  },
+  "thresholds": {
+    "clearance": 8,
+    "trackWidth": 6,
+    "edgeClearance": 12,
+    "minDrill": 12,
+    "minRing": 4,
+    "minAngle": 45,
+    "silkscreenToPad": 4,
+    "copperToEdge": 12
+  },
+  "thresholdSource": {
+    "note": "默认值取自测试工程的 design.json:pcb.rules，属常见 6/6 mil 工艺档位，不代表任何板厂的保证能力。",
+    "override": "使用方可在运行时以配置文件覆盖，覆盖值必须记入证据，不得隐式生效。"
+  },
+  "rules": [
+    {
+      "id": "DFM-CLR",
+      "name": "导体间距",
+      "metric": "clearance",
+      "unit": "mil",
+      "decision": "client-drc-authoritative",
+      "authority": "pcb_Drc.check",
+      "note": "与 DRC 重叠，DC 判定以客户端 DRC 为准；本地脚本只在客户端不可用时给出线索。"
+    },
+    {
+      "id": "DFM-TRK",
+      "name": "最小线宽",
+      "metric": "trackWidth",
+      "unit": "mil",
+      "decision": "client-drc-authoritative",
+      "authority": "pcb_Drc.check",
+      "note": "同上，与 DRC 重叠。"
+    },
+    {
+      "id": "DFM-EDG",
+      "name": "铜到板边距离",
+      "metric": "copperToEdge",
+      "unit": "mil",
+      "decision": "client-drc-authoritative",
+      "authority": "pcb_Drc.check",
+      "note": "与 DRC 重叠。"
+    },
+    {
+      "id": "DFM-DRL",
+      "name": "最小成品孔径",
+      "metric": "minDrill",
+      "unit": "mil",
+      "decision": "client-drc-authoritative",
+      "authority": "pcb_Drc.check",
+      "note": "与 DRC 重叠。"
+    },
+    {
+      "id": "DFM-RNG",
+      "name": "最小环宽",
+      "metric": "minRing",
+      "unit": "mil",
+      "decision": "client-drc-authoritative",
+      "authority": "pcb_Drc.check",
+      "note": "与 DRC 重叠。"
+    },
+    {
+      "id": "DFM-ANG",
+      "name": "最小走线转角",
+      "metric": "minAngle",
+      "unit": "degree",
+      "decision": "advisory",
+      "authority": "local-script",
+      "note": "仅拦小于阈值的锐角；60°/75° 合法。属风格建议，不构成不通过。"
+    },
+    {
+      "id": "DFM-SLK",
+      "name": "丝印压焊盘",
+      "metric": "silkscreenToPad",
+      "unit": "mil",
+      "decision": "deterministic-script",
+      "authority": "local-script",
+      "note": "客户端 DRC 不一定覆盖，属本 Skill 自建判定。结果为确定性，可作为不通过依据。"
+    }
+  ],
+  "decisionPolicy": {
+    "authoritative": "client-drc-authoritative",
+    "deterministic": "deterministic-script",
+    "advisory": "advisory",
+    "rule": "只有 authoritative 与 deterministic 可参与通过/失败判定；advisory 仅作线索写入证据。",
+    "indeterminate": "阈值缺失、单位不明或无法取得几何数据时，输出 indeterminate，不得默认通过。"
+  },
+  "forbiddenInThisFile": [
+    "任何具体工程的违规计数（如某板在某规则下有 N 处问题）",
+    "任何机器或仓库绝对路径",
+    "任何未经标注来源的行业标准数值"
+  ]
+}

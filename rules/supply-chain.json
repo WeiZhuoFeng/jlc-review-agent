@@ -1,0 +1,70 @@
+{
+  "schemaVersion": "1.0.0",
+  "description": "供应链可贴片性判定依据。本文件不内置任何器件数据；真实 C 号与库存必须由采集流程写入 snapshot 后方可判定。",
+  "decision": "deterministic",
+  "snapshot": {
+    "status": "not-collected",
+    "channel": null,
+    "collectedAt": null,
+    "currency": null,
+    "parts": [],
+    "note": "当前为空快照。未采集前，任何供应链结论一律为 indeterminate，不得推测、不得凭记忆填 C 号。"
+  },
+  "collectionProtocol": {
+    "requiredFields": ["cNumber", "mpn", "package", "stock", "price", "collectedAt", "channel"],
+    "channelOptions": [
+      "立创商城（szlcsc.com）商品页",
+      "嘉立创 EDA 专业版器件库",
+      "立创商城开放接口（如具备访问权限）"
+    ],
+    "rules": [
+      "每条记录必须带采集渠道与采集时间（ISO 8601 带时区）",
+      "同一 C 号多次采集以最新 collectedAt 为准，旧记录保留以便追溯",
+      "人工录入必须在 channel 里注明 manual: 前缀，便于与接口采集区分"
+    ]
+  },
+  "rules": [
+    {
+      "id": "SC-NOC",
+      "name": "缺 C 号",
+      "check": "BOM 中任一器件无 cNumber",
+      "result": "fail",
+      "message": "无 C 号的器件无法贴片，需补号或标记为手工焊",
+      "decision": "deterministic"
+    },
+    {
+      "id": "SC-STK",
+      "name": "库存不足",
+      "check": "snapshot 中存在该 C 号记录，但 stock < 需求数量",
+      "result": "fail",
+      "message": "库存不足，需替换或备料",
+      "decision": "deterministic"
+    },
+    {
+      "id": "SC-MISS",
+      "name": "快照缺该器件",
+      "check": "BOM 中的 C 号在 snapshot.parts 里不存在",
+      "result": "indeterminate",
+      "message": "该器件未经采集，无法判定，需补采集",
+      "decision": "deterministic"
+    },
+    {
+      "id": "SC-STALE",
+      "name": "快照过期",
+      "check": "collectedAt 距今超过 maxAgeDays",
+      "result": "indeterminate",
+      "message": "库存与价格时效性强，过期数据不得作为判定依据",
+      "decision": "deterministic",
+      "maxAgeDays": 7
+    }
+  ],
+  "decisionPolicy": {
+    "emptySnapshot": "snapshot.parts 为空时，所有供应链项一律 indeterminate，报告须显式写明「未采集」而不是「无问题」。",
+    "forbidden": [
+      "凭记忆或推测填写 C 号",
+      "把示例数据当作真实库存",
+      "在快照过期时给出 pass 结论"
+    ]
+  },
+  "knownLimitation": "库存与价格随时变动，本文件的判定只反映采集时刻的状态，不构成备料承诺。"
+}
