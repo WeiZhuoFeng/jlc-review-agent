@@ -110,10 +110,10 @@ python scripts/check_project.py --project jlc-practice_tmpcases/case1-ext ...
 
 | 检验点 | 预期 | 实测 |
 |---|---|---|
-| U1.6 无 NC 标记被识别 | fail + Netlist Error | ✅ `passed:false`，1 类 |
-| TLC555 不被误报 | 不出现供电缺陷条目 | ✅ 未出现 |
+| U1.6 无 NC 标记被识别 | fail + Netlist Error | ✅ `passed:false`，1 类（`clientDrc` 为 `determinate`） |
+| TLC555 不被误报 | 不出现供电缺陷条目 | ⏸ **未实现**：当前没有供电一致性规则，未报出是"没有这项检查"，**不是**"检查通过"。该点待实现后才能作为验证结论 |
 | 交付物扩展名 | pass（已修正） | ✅ `findings: []` |
-| 工程未被修改 | 无写入 | ✅ 只读 |
+| 工程文档内容未被修改 | `sch/`、`pcb/` 不变 | ✅ `P1.esch2` / `PCB1.epcb2` 内容与 mtime 均未变（索引与 `.ecfg` 的 mtime 变化属客户端 open 回写，见上） |
 
 ## 失败判据
 
