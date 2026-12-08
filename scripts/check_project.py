@@ -55,10 +55,17 @@ def rel(path: str) -> str:
 def precheck(project: str, client: str | None) -> dict:
     checks = {}
 
-    index = os.path.join(project, os.path.basename(project.rstrip('\\/')))
+    # 索引文件名不要求等于目录名：复制/改名后的工程也能识别
+    index_candidates = []
+    if os.path.isdir(project):
+        index_candidates = sorted(
+            os.path.join(project, n) for n in os.listdir(project)
+            if n.endswith('.eprj3') and os.path.isfile(os.path.join(project, n))
+        )
     checks['eprj3_index'] = {
-        'ok': os.path.isfile(index),
-        'detail': rel(index),
+        'ok': bool(index_candidates),
+        'detail': rel(index_candidates[0]) if index_candidates else None,
+        'candidates': [rel(p) for p in index_candidates],
     }
 
     sch_docs = _docs(os.path.join(project, 'sch'), '.esch2')
@@ -71,7 +78,7 @@ def precheck(project: str, client: str | None) -> dict:
 
     if client and shutil.which(client):
         try:
-            r = subprocess.run([client, 'doctor'], capture_output=True, text=True, timeout=120)
+            r = subprocess.run([client, 'doctor'], capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=120)
             payload = json.loads((r.stdout or '').strip() or '{}')
             val = payload.get('value') or {}
             checks['doctor'] = {
@@ -100,25 +107,39 @@ def _docs(root: str, ext: str) -> list:
 # --------------------------------------------------------------------------
 # 检查项
 # --------------------------------------------------------------------------
-def collect_client_drc(project: str, bridge: str | None, out_dir: str) -> dict:
+def resolve_node(explicit: str | None) -> str | None:
+    """eda.js 是 Node 脚本，必须用 node 执行（不能用 python）。"""
+    if explicit:
+        return explicit if os.path.isfile(explicit) else None
+    env = os.environ.get('DSH_NODE')
+    if env and os.path.isfile(env):
+        return env
+    return shutil.which('node')
+
+
+def collect_client_drc(project: str, bridge: str | None, out_dir: str,
+                       node: str | None = None) -> dict:
     """客户端 DRC —— 唯一判定依据。
 
-    通过官方 easyeda-eprj3 的 eda.js run 执行；未提供 bridge 或执行失败时
+    通过官方 easyeda-eprj3 的 eda.js run 执行；未提供 bridge / node 或执行失败时
     返回 indeterminate，绝不默认通过。
     """
     if not bridge or not os.path.isfile(bridge):
         return {'status': 'indeterminate', 'reason': 'bridge-not-provided',
                 'note': '未提供 eda.js，无法取得客户端 DRC，判定为不可判定'}
+    if not node:
+        return {'status': 'indeterminate', 'reason': 'node-not-found',
+                'note': '未找到 node 可执行文件（用 --node 指定），无法运行 eda.js'}
 
     script = os.path.join(REPO_ROOT, 'scripts', '_drc_probe.js')
     if not os.path.isfile(script):
         return {'status': 'indeterminate', 'reason': 'probe-script-missing',
-                'note': '缺少 scripts/_drc_probe.js（骨架阶段未附带），判定为不可判定'}
+                'note': '缺少 scripts/_drc_probe.js，判定为不可判定'}
 
     try:
-        r = subprocess.run([sys.executable, bridge, 'run', '--dir', project,
+        r = subprocess.run([node, bridge, 'run', '--dir', project,
                             '--file', script, '--pcb'],
-                           capture_output=True, text=True, timeout=600)
+                           capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=300)
     except Exception as exc:  # noqa: BLE001
         return {'status': 'indeterminate', 'reason': 'bridge-error', 'error': str(exc)}
 
@@ -126,30 +147,41 @@ def collect_client_drc(project: str, bridge: str | None, out_dir: str) -> dict:
     path = os.path.join(out_dir, 'client-drc.raw.json')
     with open(path, 'w', encoding='utf-8') as f:
         f.write(raw)
+        if r.stderr:
+            f.write('\n--- stderr ---\n' + r.stderr)
     try:
         payload = json.loads(raw)
     except Exception:  # noqa: BLE001
         return {'status': 'indeterminate', 'reason': 'unparsable-output',
-                'raw': rel(path), 'exit': r.returncode}
+                'raw': rel(path), 'exit': r.returncode,
+                'stderrHead': (r.stderr or '')[:400]}
 
     value = payload.get('value') or {}
     if 'passed' not in value:
         return {'status': 'indeterminate', 'reason': 'no-passed-field', 'raw': rel(path)}
     return {'status': 'determinate', 'passed': bool(value['passed']),
+            'categoryCount': value.get('categoryCount'),
+            'categories': value.get('categories'),
             'raw': rel(path), 'evidenceSha256': sha256_file(path)}
 
 
-def collect_local_drc(project: str, bridge: str | None, out_dir: str) -> dict:
+def collect_local_drc(project: str, bridge: str | None, out_dir: str,
+                      node: str | None = None, design: str | None = None) -> dict:
     """本地 DRC —— 只作 advisory，永不参与判定。"""
     if not bridge or not os.path.isfile(bridge):
         return {'status': 'skipped', 'reason': 'bridge-not-provided',
                 'decision': 'advisory'}
+    if not node:
+        return {'status': 'skipped', 'reason': 'node-not-found', 'decision': 'advisory'}
     drc = os.path.join(os.path.dirname(bridge), 'drc.js')
     if not os.path.isfile(drc):
         return {'status': 'skipped', 'reason': 'drc.js-not-found', 'decision': 'advisory'}
     try:
-        r = subprocess.run([sys.executable, drc, '--dir', project],
-                           capture_output=True, text=True, timeout=600)
+        cmd = [node, drc, '--dir', project]
+        if design and os.path.isfile(design):
+            cmd += ['--design', design]
+        r = subprocess.run(cmd,
+                           capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=300)
         path = os.path.join(out_dir, 'local-drc.txt')
         with open(path, 'w', encoding='utf-8') as f:
             f.write((r.stdout or '') + '\n' + (r.stderr or ''))
@@ -187,6 +219,8 @@ def main(argv=None) -> int:
     p.add_argument('--out', required=True, help='证据输出目录')
     p.add_argument('--bridge', default=None, help='easyeda-eprj3 的 eda.js 路径')
     p.add_argument('--client', default=None, help='lceda-pro 可执行文件路径')
+    p.add_argument('--node', default=None, help='node 可执行文件路径（运行 eda.js）')
+    p.add_argument('--design', default=None, help='design.json 路径；本地 DRC 用它取工程自身规则')
     p.add_argument('--json', action='store_true', help='只输出 JSON')
     args = p.parse_args(argv)
 
@@ -212,8 +246,10 @@ def main(argv=None) -> int:
         _emit(result, out_dir, args.json)
         return 2
 
-    result['clientDrc'] = collect_client_drc(project, args.bridge, out_dir)
-    result['localDrc'] = collect_local_drc(project, args.bridge, out_dir)
+    result['clientDrc'] = collect_client_drc(project, args.bridge, out_dir,
+                                             resolve_node(args.node))
+    result['localDrc'] = collect_local_drc(project, args.bridge, out_dir,
+                                           resolve_node(args.node), args.design)
     result['deliverables'] = collect_deliverables(project)
 
     # 汇总判定：只认客户端 DRC

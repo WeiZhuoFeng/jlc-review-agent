@@ -107,3 +107,46 @@
 - 未读写 `C:\Users\hp\Documents\`，未写入 `E:\嘉立创`。
 - 工程与产物全部在 `D:\soft\workbody\spaces\2026_12_08_20-23-28\jlc-practice\` 内。
 - CLI 创建的会话已全部 `session close --destroy`；用户自有窗口（`393d9146`）未动。
+
+---
+
+## 审查 Agent 骨架（2026-12-08 深夜）
+
+仓库：https://github.com/WeiZhuoFeng/jlc-review-agent （公开）。
+
+### 已落地
+
+- 契约层：`.review/decision-log.schema.json`（7 状态白名单 + 哈希链）、`skills/review/SKILL.md`、`skills/review/reference/api-names.md`
+- 规则层：`rules/dfm.json`（只有阈值与判定方式）、`rules/stackup.json`、`rules/supply-chain.json`
+- 脚本层：`scripts/state.py`（状态机 + 哈希链）、`check_project.py`、`plan.py`、`apply.py`、`verify.py`
+- 测试层：`tests/case1.md ~ case3.md`、`schema_checks.py`（30 项断言）、`state_checks.py`（12 项正反用例）
+
+### 两条要坚持的做法
+
+**1. 环境不全时必须输出「不可判定」，不能假装通过。**
+`check_project.py` 在缺 bridge / 缺 node 时返回 `indeterminate` 而不是 `pass`；`verify.py` 遇到不可判定直接记 `aborted` 而非放行。smoke test 实测：前置四项全过但无 bridge 时状态为 `indeterminate`，这是正确行为。
+
+**2. 数据不存在时宁可记「已核实的空结果」，也不编造。**
+供应链快照要求从练习板提取真实 LCSC 料号。双来源查证结果：`design.json` 17 个器件**无任何** `lcsc`/`supplier`/`cNumber` 字段；`bom.xlsx` 9 行中唯一形如 `Cxxxx` 的字符串是 `C0603`——那是**封装名**。故快照保持 `parts: []`、`status: not-collected`，并把探查过程写成 `probe` 记录（时间、来源、正则、结论），明确标注「已核实的空结果，不是未查」。
+
+### 本轮修掉的实现缺陷（自查发现）
+
+| 缺陷 | 后果 | 修法 |
+|---|---|---|
+| 用 Python 解释器执行 `eda.js`（它是 Node 脚本） | 输出为空、exit 1 | 增加 `--node`，`resolve_node()` 解析 |
+| `subprocess` 用系统 GBK 解码 | 中文输出抛 UnicodeDecodeError | 显式 `encoding='utf-8', errors='replace'` |
+| 调 `drc.js` 未传 `--design` | 本地数字 56 而非 33，与基准不符 | 增加 `--design`，按工程自身规则复现 33 |
+| 残留 alive 会话 | `eda.js run` 挂起 600s 超时 | 关闭残留会话后正常；后续需在案例前置里检查会话 |
+| `check_project` 对仓库外工程产出 `../` 路径 | 与 schema 的路径约束冲突 | 仓库外改用绝对路径 |
+
+### 下一步（必须做，不停在骨架）
+
+1. **接入真实 EDA 会话执行 `sch.setNoConnect`**，让 `inspect → apply → verify passed:true` 闭环真正跑通；当前该 op 抛 `NotImplementedError`，`apply` 会快照后回滚并记 `aborted`。
+2. 按 `rules/supply-chain.json` 的 `collectionProtocol` 采集真实 C 号与库存，填入并注明渠道与时间。
+3. 在工程中声明叠层后，才能把 `stackup.json` 的半确定判定跑成 pass/fail。
+
+### 边界
+
+- 未提权、未改 ACL、未读写 `C:\Users\hp\Documents\`、未写 `E:\嘉立创`
+- 练习板只读，案例一律用副本（`jlc-practice_tmpcases/`），跑完清理
+

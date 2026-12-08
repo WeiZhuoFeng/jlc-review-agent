@@ -121,6 +121,24 @@ def main(argv=None) -> int:
     if state.diff_hash(changes) != digest:
         raise SystemExit('diffHash 复算不一致，拒绝进入 await_confirm')
 
+    # 先落 plan 状态，再落 await_confirm（状态机要求 inspect -> plan -> await_confirm）
+    log_data = state.load_log(args.log)
+    if not log_data['entries']:
+        raise SystemExit('审批链为空：请先写入 inspect 状态')
+    current = log_data['entries'][-1]['state']
+    if current != 'inspect':
+        raise SystemExit('plan 只能从 inspect 进入（当前 %r）' % current)
+
+    rc = state.main([
+        'append', '--log', args.log, '--schema', args.schema,
+        '--state', 'plan', '--from', 'inspect', '--actor', args.actor,
+        '--target-kind', 'project', '--target-ref', os.path.basename(diff['project'] or ''),
+        '--diff-hash', digest,
+        '--note', '生成方案：%d 条变更' % len(changes),
+    ])
+    if rc != 0:
+        raise SystemExit('写入 plan 状态失败')
+
     rc = state.main([
         'append', '--log', args.log, '--schema', args.schema,
         '--state', 'await_confirm', '--from', 'plan', '--actor', args.actor,

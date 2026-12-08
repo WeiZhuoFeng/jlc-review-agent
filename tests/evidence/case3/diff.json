@@ -1,0 +1,22 @@
+{
+  "stage": "plan",
+  "ts": "2026-12-08T23:30:08+08:00",
+  "project": "D:/soft/workbody/spaces/2026_12_08_20-23-28/jlc-practice_tmpcases/case3",
+  "basedOn": "inspect.json",
+  "diffHash": "sha256:7751fe0af35b73deeb358afa3c225c9da284e6b664bef27beb5ea4fdfe1ffe46",
+  "changes": [
+    {
+      "op": "sch.setNoConnect",
+      "target": {
+        "kind": "pin",
+        "ref": "U1.6"
+      },
+      "params": {
+        "schematicName": "Schematic1",
+        "pageName": "P1",
+        "pinNumber": "6"
+      },
+      "rationale": "STDBY 为开漏状态输出，有意不接，需显式 NC 标记以消除客户端 Netlist Error"
+    }
+  ]
+}

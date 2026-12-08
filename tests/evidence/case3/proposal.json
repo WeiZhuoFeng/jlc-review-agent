@@ -1,0 +1,10 @@
+{
+  "changes": [
+    {
+      "op": "sch.setNoConnect",
+      "target": { "kind": "pin", "ref": "U1.6" },
+      "params": { "schematicName": "Schematic1", "pageName": "P1", "pinNumber": "6" },
+      "rationale": "STDBY 为开漏状态输出，有意不接，需显式 NC 标记以消除客户端 Netlist Error"
+    }
+  ]
+}

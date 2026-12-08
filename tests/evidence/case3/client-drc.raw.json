@@ -1,0 +1,10 @@
+{
+  "ok": true,
+  "value": {
+    "passed": false,
+    "categoryCount": 1,
+    "categories": [
+      "Netlist Error (1)"
+    ]
+  }
+}

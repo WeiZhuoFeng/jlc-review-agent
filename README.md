@@ -146,3 +146,119 @@ node scripts/eda.js run --dir <project>.eprj3 --file export.js --pcb --save
 ## 联系与致谢
 
 感谢嘉立创 EDA 团队开放 CLI、Source API 与官方 Skill。问题反馈请开 Issue。
+
+---
+
+## 审查 Skill
+
+本节描述已落地的审查 Skill 骨架。**契约与门禁已实现并可验证；接入编辑器的写入动作仍待实现**（见「已知限制」）。
+
+### 目录
+
+```
+skills/review/
+├── SKILL.md                  # 平台无关契约：7 状态机、门禁、禁用清单、判定口径
+└── reference/api-names.md    # 真实 API 拼写与参数（唯一事实来源）
+rules/
+├── dfm.json                  # DFM 阈值与判定方式（不含任何具体板的数字）
+├── stackup.json              # 叠层/阻抗目标，半确定
+└── supply-chain.json         # 供应链判定依据（快照为空，见下）
+scripts/
+├── state.py                  # 审批链状态机 + 哈希链
+├── check_project.py          # inspect：只读检查
+├── plan.py                   # plan：方案 + diffHash
+├── apply.py                  # apply：白名单 + 快照 + 回滚
+├── verify.py                 # verify：客户端 DRC 复验
+└── _drc_probe.js             # 客户端 DRC 探测（供 eda.js run 执行）
+tests/
+├── case1.md ~ case3.md       # 三个可运行案例
+├── schema_checks.py          # 审批链 schema 结构断言
+├── state_checks.py           # 状态机 12 个正反用例
+└── evidence/                 # 运行证据（不提交二进制）
+```
+
+### 工作流
+
+`inspect`（只读）→ `plan`（方案 + 证据）→ `await_confirm`（**等人批准**）→ `apply`（快照 + 白名单写入）→ `verify`（客户端 DRC 复验）。
+`verify` 不通过回 `inspect`；`rejected` 回 `plan` 重出方案；`aborted` 为终态。
+
+### 运行
+
+```bash
+# 1. 让编辑器可达
+lceda-pro open --path <PROJECT>
+lceda-pro doctor          # 期望 ok:true / connected:true / versionMatch:true
+
+# 2. 只读检查
+python scripts/check_project.py \
+  --project <PROJECT> --out tests/evidence/case1 \
+  --client "$(command -v lceda-pro)" \
+  --bridge <easyeda-eprj3>/scripts/eda.js \
+  --node "$(command -v node)" \
+  --design <DESIGN>
+
+# 3. 初始化审批链并记录 inspect
+python scripts/state.py init --log tests/evidence/decision-log.json \
+  --project-path examples/demo.eprj3 --name demo
+python scripts/state.py append --log tests/evidence/decision-log.json \
+  --state inspect --from null --actor agent:review \
+  --target-kind project --target-ref demo.eprj3
+
+# 4. 生成方案（停在 await_confirm，不写工程）
+python scripts/plan.py --inspect tests/evidence/case1/inspect.json \
+  --out tests/evidence/plan --log tests/evidence/decision-log.json \
+  --actor agent:review --proposal tests/evidence/proposal.json
+
+# 5. 人工批准（由人执行，agent 不得代填）
+python scripts/state.py append --log tests/evidence/decision-log.json \
+  --state apply --from await_confirm --actor human:<id> \
+  --target-kind pin --target-ref U1.6 --diff-hash <sha256:...> \
+  --approved-by human:<id> --approval-source human-cli
+
+# 6. 执行与复验
+python scripts/apply.py --log tests/evidence/decision-log.json \
+  --diff tests/evidence/plan/diff.json --project <PROJECT> \
+  --snapshot jlc-practice_tmpcases/snap --actor agent:review
+python scripts/verify.py --log tests/evidence/decision-log.json \
+  --project <PROJECT> --out tests/evidence/verify --actor agent:review \
+  --bridge <easyeda-eprj3>/scripts/eda.js
+```
+
+**`apply.py` 没有任何跳过审批的参数**（不存在 `--force` / `--yes` / `--skip-approve`），批准只认落盘的 `apply` 条目。
+
+### 测试案例
+
+| 案例 | 验证点 | 预期 |
+|---|---|---|
+| [case1](tests/case1.md) | 检查能力 + 防误报 | U1.6 无 NC 标记被识别（客户端 1 类 Netlist Error）；TLC555 不被误报；交付物扩展名已修正故 pass |
+| [case2](tests/case2.md) | DRC 判定口径 | 客户端 1 类 Netlist Error / 0 间距违规；本地 33 处（8 mil）仅 advisory |
+| [case3](tests/case3.md) | 审批门禁 | 未批准一步不动；当前 `sch.setNoConnect` 未实现 → 快照后回滚并 `aborted` |
+
+### 自检命令
+
+```bash
+python tests/schema_checks.py .review/decision-log.schema.json   # 约束 schema 结构（30 项断言）
+python tests/state_checks.py                                     # 状态机正反用例（12 项）
+python -m py_compile scripts/*.py                                # 脚本语法
+```
+
+`tests/schema_checks.py` 校验 `.review/decision-log.schema.json` 的关键约定：7 状态白名单、`rejected → plan`、`apply` 必带批准、`ts` 带时区、路径为仓库相对、`entryHash`/`prevHash` 哈希链。改动 schema 后应先跑它。
+
+### 证据与记录
+
+- 运行时证据落 `tests/evidence/<case>/`：`inspect.json`、`diff.json`、`decision-log.json`、`client-drc.raw.json`、`verify.json`
+- `decision-log.json` 的 `entries[]` **只追加**：`seq` 连续 + `entryHash`/`prevHash` 哈希链，由 `scripts/state.py` 校验
+- `apply` 前必做工程快照，失败回滚
+
+### 已知限制
+
+| 限制 | 现状 | 下一步 |
+|---|---|---|
+| **`sch.setNoConnect` 等写入未接真实 EDA** | `apply.py` 中这些 op 抛 `NotImplementedError`，快照后回滚并记 `aborted` | 接入真实 EDA 会话执行该 op，让 `inspect → apply → verify passed:true` 闭环真正跑通 |
+| **供应链数据未采集** | `rules/supply-chain.json` 的 `snapshot.parts` 为 `[]`，`status: not-collected` | 按 `collectionProtocol` 采集真实 C 号与库存，填入并注明渠道与时间 |
+| **叠层/阻抗无工程声明** | 缺数据即 `indeterminate` | 在工程中声明叠层后再对照 |
+| 本地 DRC 仅近似 | AABB 近似，同一板 8 mil→33 处、默认规则→56 处 | 仅作线索，判定只认客户端 |
+| ONLINE 模式 | 不可用 `createProject` 建本地工程 | 一律本地 `.eprj3` + `open --path` |
+
+> 供应链部分明确为**框架就绪、数据待采集**：`rules/supply-chain.json` 已记录一次实测探查（`design.json` 无 LCSC 字段、BOM 唯一 `Cxxxx` 为 `C0603` 封装名），因此当前没有任何真实料号，所有供应链结论一律 `indeterminate`。
+
