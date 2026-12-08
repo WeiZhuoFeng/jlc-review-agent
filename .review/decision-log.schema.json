@@ -38,8 +38,18 @@
     "entry": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["seq", "id", "ts", "state", "fromState", "actor", "target", "evidence"],
+      "required": ["seq", "id", "ts", "state", "fromState", "actor", "target", "evidence", "entryHash", "prevHash"],
       "properties": {
+        "entryHash": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "本条内容哈希：对 entry 去掉 entryHash 字段后的规范化 JSON（键排序、紧凑分隔符）求 SHA-256。用于发现内容改写。"
+        },
+        "prevHash": {
+          "type": ["string", "null"],
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "上一条记录的 entryHash；首条为 null。与 entryHash 共同构成只追加哈希链，由 scripts/state.py 校验。"
+        },
         "seq": {
           "type": "integer",
           "minimum": 1,
@@ -146,7 +156,8 @@
     }
   },
   "x-appendOnly": {
-    "rule": "entries 只追加：已写入条目不得修改、删除或重排；seq 从 1 起严格递增。",
+    "rule": "entries 只追加：已写入条目不得修改、删除或重排；seq 从 1 起严格递增，且每条 entryHash/prevHash 构成连续哈希链。",
+    "enforcement": "seq 只能发现删除与重排；内容改写由 prevHash + entryHash 链发现。两者均由 scripts/state.py 在 append 与 check 时校验。",
     "enforcedBy": "scripts/state.py"
   },
   "x-stateTransitions": {

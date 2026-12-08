@@ -1,0 +1,283 @@
+#!/usr/bin/env python3
+"""审批链状态机与哈希链校验。
+
+兑现 `.review/decision-log.schema.json` 里的两处前向引用：
+  1. x-appendOnly      —— 只追加校验（seq 连续 + entryHash/prevHash 哈希链）
+  2. x-stateTransitions —— 状态转换白名单判定
+
+只依赖 Python 标准库。
+
+子命令：
+  init    --log <path> --project-path <rel> --name <name>
+  append  --log <path> --state <s> --from <s|null> --actor <a>
+          --target-kind <k> --target-ref <r> [--diff-hash sha256:..]
+          [--note ..] [--evidence kind:path:sha256]... [--evidence ..]
+          [--approved-by ..] [--approval-source ..]
+  check   --log <path> [--schema <path>]
+"""
+from __future__ import annotations
+
+import argparse
+import copy
+import hashlib
+import json
+import os
+import sys
+from datetime import datetime
+
+DEFAULT_SCHEMA = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                              '..', '.review', 'decision-log.schema.json')
+
+
+# --------------------------------------------------------------------------
+# 规范化与哈希
+# --------------------------------------------------------------------------
+def canonical_json(obj) -> str:
+    """键排序 + 紧凑分隔符 + 不转义中文，作为一切哈希的输入。"""
+    return json.dumps(obj, sort_keys=True, separators=(',', ':'), ensure_ascii=False)
+
+
+def sha256_hex(text: str) -> str:
+    return hashlib.sha256(text.encode('utf-8')).hexdigest()
+
+
+def normalize_change(change: dict) -> dict:
+    """规范化单条变更：只保留稳定字段。
+
+    刻意丢弃 ts / id / 任何时间戳类字段，保证 plan 算出的 diffHash
+    在 apply 时能复算出同一个值。
+    """
+    volatile = {'ts', 'timestamp', 'id', 'createdAt', 'updatedAt', 'entryHash', 'prevHash'}
+    out = {k: v for k, v in change.items() if k not in volatile}
+    if 'target' in out and isinstance(out['target'], dict):
+        out['target'] = {k: out['target'][k] for k in sorted(out['target'])}
+    if 'params' in out and isinstance(out['params'], dict):
+        out['params'] = {k: out['params'][k] for k in sorted(out['params'])}
+    return out
+
+
+def diff_hash(changes) -> str:
+    """对规范化变更清单求摘要，返回 'sha256:<hex>'。"""
+    normalized = [normalize_change(c) for c in changes]
+    normalized.sort(key=lambda c: canonical_json(c))
+    return 'sha256:' + sha256_hex(canonical_json(normalized))
+
+
+def entry_hash(entry: dict) -> str:
+    """本条内容哈希：去掉 entryHash 自身后求 SHA-256（prevHash 参与计算）。"""
+    body = {k: v for k, v in entry.items() if k != 'entryHash'}
+    return sha256_hex(canonical_json(body))
+
+
+# --------------------------------------------------------------------------
+# schema / 状态机
+# --------------------------------------------------------------------------
+def load_schema(path: str) -> dict:
+    with open(path, encoding='utf-8') as f:
+        return json.load(f)
+
+
+def transition_allowed(schema: dict, from_state, to_state) -> bool:
+    matrix = schema['x-stateTransitions']['matrix']
+    key = 'null' if from_state is None else from_state
+    return to_state in matrix.get(key, [])
+
+
+# --------------------------------------------------------------------------
+# 日志读写
+# --------------------------------------------------------------------------
+def load_log(path: str) -> dict:
+    if not os.path.exists(path):
+        raise SystemExit('日志不存在: %s（先用 init 创建）' % path)
+    with open(path, encoding='utf-8') as f:
+        return json.load(f)
+
+
+def save_log(path: str, data: dict) -> None:
+    tmp = path + '.tmp'
+    with open(tmp, 'w', encoding='utf-8') as f:
+        json.dump(data, f, ensure_ascii=False, indent=2, sort_keys=False)
+        f.write('\n')
+    os.replace(tmp, path)
+
+
+def now_iso() -> str:
+    return datetime.now().astimezone().isoformat(timespec='seconds')
+
+
+# --------------------------------------------------------------------------
+# 校验：只追加 + 哈希链 + 状态转换
+# --------------------------------------------------------------------------
+class ChainError(Exception):
+    pass
+
+
+def verify_chain(schema: dict, data: dict) -> None:
+    entries = data.get('entries', [])
+    prev = None
+    for idx, entry in enumerate(entries):
+        where = 'entry #%d (seq=%r)' % (idx + 1, entry.get('seq'))
+
+        if entry.get('seq') != idx + 1:
+            raise ChainError('%s: seq 必须从 1 起连续递增，发现 %r' % (where, entry.get('seq')))
+
+        if entry.get('prevHash') != prev:
+            raise ChainError('%s: prevHash 与上一条 entryHash 不符（历史被改写或条目被删）' % where)
+
+        recomputed = entry_hash(entry)
+        if entry.get('entryHash') != recomputed:
+            raise ChainError('%s: entryHash 校验失败（内容被改写）期望 %s 实际 %s'
+                             % (where, recomputed, entry.get('entryHash')))
+
+        if idx > 0:
+            frm = entries[idx - 1].get('state')
+            to = entry.get('state')
+            if not transition_allowed(schema, frm, to):
+                raise ChainError('%s: 非法状态转换 %s -> %s（见 x-stateTransitions）'
+                                 % (where, frm, to))
+            if entry.get('fromState') != frm:
+                raise ChainError('%s: fromState=%r 与前一条 state=%r 不一致'
+                                 % (where, entry.get('fromState'), frm))
+        else:
+            if not transition_allowed(schema, None, entry.get('state')):
+                raise ChainError('%s: 首条状态必须是 inspect，实际 %r'
+                                 % (where, entry.get('state')))
+
+        prev = entry['entryHash']
+
+
+def check_apply_gate(entries: list, entry: dict) -> None:
+    """apply 必须批准齐全，且 diffHash 与最近一条 await_confirm 一致。"""
+    for field in ('approvedBy', 'approvalSource', 'diffHash'):
+        if not entry.get(field):
+            raise ChainError('apply 缺少必填字段 %s（批准只能来自落盘记录，不接受命令行传入）' % field)
+
+    pending = None
+    for prev in reversed(entries):
+        if prev.get('state') == 'await_confirm':
+            pending = prev
+            break
+    if pending is None:
+        raise ChainError('apply 之前没有 await_confirm 记录，拒绝执行')
+    if pending.get('diffHash') != entry.get('diffHash'):
+        raise ChainError('apply 的 diffHash 与 await_confirm 不一致（方案被替换或 diff 被改动）')
+
+
+# --------------------------------------------------------------------------
+# 子命令
+# --------------------------------------------------------------------------
+def cmd_init(args) -> int:
+    if os.path.exists(args.log):
+        raise SystemExit('日志已存在，拒绝覆盖: %s' % args.log)
+    data = {
+        'schemaVersion': '1.0.0',
+        'project': {'path': args.project_path, 'name': args.name},
+        'entries': [],
+    }
+    os.makedirs(os.path.dirname(os.path.abspath(args.log)), exist_ok=True)
+    save_log(args.log, data)
+    print(canonical_json({'ok': True, 'log': args.log, 'project': data['project']}))
+    return 0
+
+
+def cmd_append(args) -> int:
+    schema = load_schema(args.schema)
+    data = load_log(args.log)
+    entries = data['entries']
+    verify_chain(schema, data)
+
+    frm = None if args.from_state in (None, 'null', 'None') else args.from_state
+    entry = {
+        'seq': len(entries) + 1,
+        'id': args.id or ('e%03d' % (len(entries) + 1)),
+        'ts': now_iso(),
+        'state': args.state,
+        'fromState': frm,
+        'actor': args.actor,
+        'target': {'kind': args.target_kind, 'ref': args.target_ref},
+        'evidence': [],
+        'prevHash': entries[-1]['entryHash'] if entries else None,
+    }
+    for ev in args.evidence or []:
+        parts = ev.split(':')
+        if len(parts) != 3:
+            raise SystemExit('--evidence 格式应为 kind:path:sha256，收到: %s' % ev)
+        entry['evidence'].append({'kind': parts[0], 'path': parts[1], 'sha256': parts[2]})
+    if args.note:
+        entry['note'] = args.note
+    if args.diff_hash:
+        entry['diffHash'] = args.diff_hash
+    if args.approved_by:
+        entry['approvedBy'] = args.approved_by
+    if args.approval_source:
+        entry['approvalSource'] = args.approval_source
+
+    if not transition_allowed(schema, frm, args.state):
+        raise SystemExit('非法状态转换 %r -> %r（见 x-stateTransitions）' % (frm, args.state))
+
+    if args.state == 'apply':
+        check_apply_gate(entries, entry)
+
+    entry['entryHash'] = entry_hash(entry)
+    entries.append(entry)
+    save_log(args.log, data)
+    print(canonical_json({'ok': True, 'seq': entry['seq'], 'state': entry['state'],
+                          'entryHash': entry['entryHash']}))
+    return 0
+
+
+def cmd_check(args) -> int:
+    schema = load_schema(args.schema)
+    data = load_log(args.log)
+    try:
+        verify_chain(schema, data)
+    except ChainError as exc:
+        print(canonical_json({'ok': False, 'error': str(exc)}))
+        return 1
+    entries = data['entries']
+    print(canonical_json({'ok': True, 'entries': len(entries),
+                          'lastState': entries[-1]['state'] if entries else None,
+                          'lastHash': entries[-1]['entryHash'] if entries else None}))
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(description='审批链状态机与哈希链校验')
+    sub = p.add_subparsers(dest='cmd', required=True)
+
+    i = sub.add_parser('init', help='初始化 decision-log')
+    i.add_argument('--log', required=True)
+    i.add_argument('--project-path', required=True, help='仓库内相对路径')
+    i.add_argument('--name', required=True)
+    i.set_defaults(func=cmd_init)
+
+    a = sub.add_parser('append', help='追加一条状态记录')
+    a.add_argument('--log', required=True)
+    a.add_argument('--schema', default=DEFAULT_SCHEMA)
+    a.add_argument('--state', required=True)
+    a.add_argument('--from', dest='from_state', required=True)
+    a.add_argument('--actor', required=True)
+    a.add_argument('--target-kind', required=True)
+    a.add_argument('--target-ref', required=True)
+    a.add_argument('--id', default=None)
+    a.add_argument('--note', default=None)
+    a.add_argument('--diff-hash', default=None)
+    a.add_argument('--evidence', action='append', default=None)
+    a.add_argument('--approved-by', default=None)
+    a.add_argument('--approval-source', default=None)
+    a.set_defaults(func=cmd_append)
+
+    c = sub.add_parser('check', help='校验只追加与哈希链')
+    c.add_argument('--log', required=True)
+    c.add_argument('--schema', default=DEFAULT_SCHEMA)
+    c.set_defaults(func=cmd_check)
+    return p
+
+
+def main(argv=None) -> int:
+    args = build_parser().parse_args(argv)
+    return args.func(args)
+
+
+if __name__ == '__main__':
+    sys.exit(main())

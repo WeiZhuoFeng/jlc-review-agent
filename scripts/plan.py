@@ -1,0 +1,141 @@
+#!/usr/bin/env python3
+"""plan 阶段：把 inspect 发现转成可审阅的改版方案，并进入 await_confirm。
+
+不写工程文件。产出：
+  - <out>/diff.json   规范化变更清单 + diffHash
+  - decision-log 追加一条 await_confirm
+
+diffHash 只算规范化变更清单（丢弃 ts/id 等易变字段），保证 apply 时能复算一致。
+
+用法：
+  python scripts/plan.py --inspect <inspect.json> --out <dir> --log <log.json> \
+      --actor agent:review [--proposal <proposals.json>]
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from datetime import datetime
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import state  # noqa: E402
+
+# 可被 plan 提议的操作（与 apply.py 的 ALLOWED_OPS 必须同名）
+OPS = {
+    'sch.setNoConnect': '对指定引脚打 No-Connect 标记',
+    'sch.replacePart': '等价换料',
+    'sch.addDecap': '补去耦电容',
+    'sch.fixNetLabel': '修正网络标签',
+    'pcb.silkAvoid': '丝印避让焊盘',
+    'pcb.edgeFit': '板框贴合',
+    'pcb.keepout': '调整 keepout',
+}
+
+# 可由 inspect 结果自动推导的变更
+DERIVED = {
+    'extension-mismatch': {
+        'op': 'deliverable.rename',
+        'note': '交付物扩展名与容器格式不符，建议改名（不涉及工程文件）',
+    },
+}
+
+
+def now_iso() -> str:
+    return datetime.now().astimezone().isoformat(timespec='seconds')
+
+
+def build_changes(inspect: dict, proposal: dict | None) -> list:
+    changes = []
+
+    if proposal:
+        for item in proposal.get('changes', []):
+            op = item.get('op')
+            if op not in OPS and op != 'deliverable.rename':
+                raise SystemExit('未知操作 %r：不在 plan 的 OPS 白名单内' % op)
+            changes.append({
+                'op': op,
+                'target': {'kind': item['target']['kind'], 'ref': item['target']['ref']},
+                'params': item.get('params', {}),
+                'rationale': item.get('rationale', ''),
+            })
+
+    for finding in (inspect.get('deliverables') or {}).get('findings', []):
+        rule = DERIVED.get(finding.get('issue'))
+        if not rule:
+            continue
+        changes.append({
+            'op': rule['op'],
+            'target': {'kind': 'deliverable', 'ref': finding['file']},
+            'params': {'from': finding['file'],
+                       'to': os.path.splitext(finding['file'])[0] + '.xlsx'},
+            'rationale': rule['note'],
+        })
+
+    return changes
+
+
+def main(argv=None) -> int:
+    p = argparse.ArgumentParser(description='plan 阶段：生成改版方案并进入 await_confirm')
+    p.add_argument('--inspect', required=True, help='inspect.json 路径')
+    p.add_argument('--out', required=True, help='diff 与证据输出目录')
+    p.add_argument('--log', required=True, help='decision-log.json 路径')
+    p.add_argument('--actor', required=True)
+    p.add_argument('--schema', default=state.DEFAULT_SCHEMA)
+    p.add_argument('--proposal', default=None, help='人工/上游给出的变更清单 JSON')
+    args = p.parse_args(argv)
+
+    with open(args.inspect, encoding='utf-8') as f:
+        inspect = json.load(f)
+
+    proposal = None
+    if args.proposal:
+        with open(args.proposal, encoding='utf-8') as f:
+            proposal = json.load(f)
+
+    if inspect.get('status') == 'blocked':
+        raise SystemExit('inspect 被前置自检阻断，不能进入 plan')
+
+    changes = build_changes(inspect, proposal)
+    if not changes:
+        raise SystemExit('没有可提议的变更：inspect 未给出可修项，且未提供 --proposal')
+
+    digest = state.diff_hash(changes)
+    diff = {
+        'stage': 'plan',
+        'ts': now_iso(),
+        'project': inspect.get('project'),
+        'basedOn': os.path.basename(args.inspect),
+        'diffHash': digest,
+        'changes': changes,
+    }
+
+    os.makedirs(args.out, exist_ok=True)
+    diff_path = os.path.join(args.out, 'diff.json')
+    with open(diff_path, 'w', encoding='utf-8') as f:
+        json.dump(diff, f, ensure_ascii=False, indent=2)
+        f.write('\n')
+
+    # 复算一次，确保落盘内容与 diffHash 自洽
+    if state.diff_hash(changes) != digest:
+        raise SystemExit('diffHash 复算不一致，拒绝进入 await_confirm')
+
+    rc = state.main([
+        'append', '--log', args.log, '--schema', args.schema,
+        '--state', 'await_confirm', '--from', 'plan', '--actor', args.actor,
+        '--target-kind', 'project', '--target-ref', os.path.basename(diff['project'] or ''),
+        '--diff-hash', digest,
+        '--note', '方案含 %d 条变更，等待工程师批准' % len(changes),
+    ])
+    if rc != 0:
+        raise SystemExit('写入 await_confirm 失败')
+
+    print(json.dumps({'ok': True, 'diff': diff_path.replace('\\', '/'),
+                      'diffHash': digest, 'changes': len(changes),
+                      'state': 'await_confirm'}, ensure_ascii=False))
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

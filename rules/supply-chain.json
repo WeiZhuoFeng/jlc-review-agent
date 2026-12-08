@@ -10,6 +10,16 @@
     "parts": [],
     "note": "当前为空快照。未采集前，任何供应链结论一律为 indeterminate，不得推测、不得凭记忆填 C 号。"
   },
+  "probe": {
+    "probedAt": "2026-12-08T23:35:00+08:00",
+    "sourcesChecked": [
+      "jlc-practice/design.json（parts[] 的 lcsc / supplier / lcscId / cNumber 字段）",
+      "jlc-practice/exports/bom.xlsx（Supplier Part 列，正则 ^C\\d{3,}$）"
+    ],
+    "result": "no-lcsc-numbers",
+    "detail": "design.json 无任何 LCSC 字段；BOM 9 行中唯一形如 Cxxxx 的字符串是 C0603，属封装名而非料号。",
+    "conclusion": "练习板确实不含可用的 LCSC 料号，因此无法构成真实快照。本条为已核实的空结果，不是未查。"
+  },
   "collectionProtocol": {
     "requiredFields": ["cNumber", "mpn", "package", "stock", "price", "collectedAt", "channel"],
     "channelOptions": [
