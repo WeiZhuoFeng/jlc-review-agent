@@ -1,0 +1,14 @@
+{
+  "stage": "verify",
+  "channel": "lceda-pro-cli",
+  "clientDrc": {
+    "status": "determinate",
+    "passed": true,
+    "channel": "lceda-pro-cli",
+    "raw": "client-drc.raw.json",
+    "categoryCount": null,
+    "categories": null
+  },
+  "status": "pass",
+  "action": "verify"
+}

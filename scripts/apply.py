@@ -341,9 +341,14 @@ if (!ready) throw new Error('PCB_DOC_NOT_READY');
 // force=true：跳过「导入更新」弹窗并等待导入完成（无头环境不能弹窗）
 const imported = await eda.pcb_Document.importChanges(undefined, true);
 
+// 官方口径：importChanges 只作用于编辑器内存文档模型，必须显式 save 才落盘；
+// save 返回 true 也不等于磁盘已更新（由 Python 侧的落盘判据核验）
+const saved = await eda.pcb_Document.save();
+
 const consistent = await eda.sch_Document.waitForAllDocsConsistent({ timeoutMs: 60000 });
 const persist = await eda.sch_SourceDocument.waitForPersistReady({ projectId: proj.uuid, timeoutMs: 120000 });
-return { pcbUuid: pcbs[0].uuid, imported: imported, consistent: consistent, persist: persist };
+return { pcbUuid: pcbs[0].uuid, imported: imported, saved: saved,
+         consistent: consistent, persist: persist };
 """
 
     pcb_path = _find_first(ctx.project_dir, 'pcb', '.epcb2')
@@ -354,6 +359,8 @@ return { pcbUuid: pcbs[0].uuid, imported: imported, consistent: consistent, pers
     value = _run_in_eda_session(ctx, js, watch=[(pcb_path, before)])
     if not value or value.get('imported') is not True:
         raise RuntimeError('importChanges 未返回 true：%r' % (value,))
+    if value.get('saved') is not True:
+        raise RuntimeError('pcb_Document.save() 未返回 true：%r' % (value.get('saved'),))
     consistent = value.get('consistent') or {}
     persist = value.get('persist') or {}
     if not consistent.get('ok'):
@@ -373,7 +380,7 @@ return { pcbUuid: pcbs[0].uuid, imported: imported, consistent: consistent, pers
         raise RuntimeError('importChanges 未落盘：PCB size 未增长（%d → %d）'
                            % (before['size'], after['size']))
 
-    return {'pcbUuid': value.get('pcbUuid'), 'imported': True,
+    return {'pcbUuid': value.get('pcbUuid'), 'imported': True, 'saved': True,
             'diskChanged': {'beforeSha': before['sha256'][:12],
                             'afterSha': after['sha256'][:12],
                             'sizeDelta': after['size'] - before['size']}}

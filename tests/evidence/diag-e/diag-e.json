@@ -1,0 +1,41 @@
+{
+  "before": {
+    "size": 243892,
+    "sha": "d096c5e79bb4"
+  },
+  "invoke": {
+    "imported": true,
+    "saved": true,
+    "consistent": {
+      "ok": true,
+      "timeout": false,
+      "startTime": 1796830125956,
+      "endTime": 1796830125957
+    },
+    "persist": {
+      "ok": true,
+      "value": {
+        "waitedMs": 1,
+        "pendingDocs": []
+      }
+    }
+  },
+  "invoke_ok": true,
+  "after_import_save": {
+    "size": 253483,
+    "sha": "3860e5ce74a8"
+  },
+  "watchedSec": 0.0,
+  "after_close_reopen_before_drc": {
+    "size": 253483,
+    "sha": "3860e5ce74a8"
+  },
+  "drc": {
+    "passed": true
+  },
+  "drc_ok": true,
+  "after_drc": {
+    "size": 253483,
+    "sha": "3860e5ce74a8"
+  }
+}

@@ -8,7 +8,7 @@
     {
       "seq": 1,
       "id": "e001",
-      "ts": "2026-12-09T23:04:05+08:00",
+      "ts": "2026-12-09T23:30:20+08:00",
       "state": "inspect",
       "fromState": null,
       "actor": "agent:case3",
@@ -18,12 +18,12 @@
       },
       "evidence": [],
       "prevHash": null,
-      "entryHash": "1e188a5b54d31b24c0294232c4a931ee413dc6bbf348d7c5db069a854ae6eaf9"
+      "entryHash": "e8b84800968caad7ce611917b051a9592bd759cb22479d4ec2da4e11674f44ea"
     },
     {
       "seq": 2,
       "id": "e002",
-      "ts": "2026-12-09T23:04:05+08:00",
+      "ts": "2026-12-09T23:30:20+08:00",
       "state": "plan",
       "fromState": "inspect",
       "actor": "agent:case3",
@@ -32,15 +32,15 @@
         "ref": "case3.eprj3"
       },
       "evidence": [],
-      "prevHash": "1e188a5b54d31b24c0294232c4a931ee413dc6bbf348d7c5db069a854ae6eaf9",
+      "prevHash": "e8b84800968caad7ce611917b051a9592bd759cb22479d4ec2da4e11674f44ea",
       "note": "生成方案：2 条变更",
       "diffHash": "sha256:7264ab08a17f56963f4168e4812a39b98f1ab5f5eb944e053a9569385089e7f4",
-      "entryHash": "46ff888010b5606c4a3be91edb41ff5328f96fb28ca5c7a7be39a5f3352fd286"
+      "entryHash": "ceb54060338a99c45973e678ce87c9b6fac26703be382f6a37ef535a020d198d"
     },
     {
       "seq": 3,
       "id": "e003",
-      "ts": "2026-12-09T23:04:05+08:00",
+      "ts": "2026-12-09T23:30:20+08:00",
       "state": "await_confirm",
       "fromState": "plan",
       "actor": "agent:case3",
@@ -49,15 +49,15 @@
         "ref": "case3.eprj3"
       },
       "evidence": [],
-      "prevHash": "46ff888010b5606c4a3be91edb41ff5328f96fb28ca5c7a7be39a5f3352fd286",
+      "prevHash": "ceb54060338a99c45973e678ce87c9b6fac26703be382f6a37ef535a020d198d",
       "note": "方案含 2 条变更，等待工程师批准",
       "diffHash": "sha256:7264ab08a17f56963f4168e4812a39b98f1ab5f5eb944e053a9569385089e7f4",
-      "entryHash": "9ca42badabfad2726ed05a6c00a8b5d9d55e6d3a63b9e343a6b4b193879771c0"
+      "entryHash": "bd6f3040c89f2a2f3e8a0efe9368eefa87643da1491caadd7f4b6212c85009cb"
     },
     {
       "seq": 4,
       "id": "e004",
-      "ts": "2026-12-09T23:09:20+08:00",
+      "ts": "2026-12-09T23:32:54+08:00",
       "state": "apply",
       "fromState": "await_confirm",
       "actor": "human:weizhuo",
@@ -66,17 +66,17 @@
         "ref": "case3"
       },
       "evidence": [],
-      "prevHash": "9ca42badabfad2726ed05a6c00a8b5d9d55e6d3a63b9e343a6b4b193879771c0",
+      "prevHash": "bd6f3040c89f2a2f3e8a0efe9368eefa87643da1491caadd7f4b6212c85009cb",
       "diffHash": "sha256:7264ab08a17f56963f4168e4812a39b98f1ab5f5eb944e053a9569385089e7f4",
       "approvedBy": "human:weizhuo",
       "approvalSource": "human-cli",
-      "entryHash": "3a4a2af6bf5afd3f20fed938d7562dab13e66e8444da87ed4d9c03c09653581f"
+      "entryHash": "6f143a2a5ffbb10db1cedc4cda9dcc4d2c6f6f4d1dee29a23aef709c19ff5007"
     },
     {
       "seq": 5,
       "id": "e005",
-      "ts": "2026-12-09T23:10:07+08:00",
-      "state": "aborted",
+      "ts": "2026-12-09T23:33:52+08:00",
+      "state": "verify",
       "fromState": "apply",
       "actor": "agent:case3",
       "target": {
@@ -84,9 +84,9 @@
         "ref": "case3.eprj3"
       },
       "evidence": [],
-      "prevHash": "3a4a2af6bf5afd3f20fed938d7562dab13e66e8444da87ed4d9c03c09653581f",
-      "note": "写入失败并已回滚：NO_DISK_CHANGE：15s 内目标文件未变化（size=243892 sha256=d096c5e79bb4）",
-      "entryHash": "04a585fabad3a9bdb66188c4faddbcf5293360a984736d3c2634fdc51abb5d1b"
+      "prevHash": "6f143a2a5ffbb10db1cedc4cda9dcc4d2c6f6f4d1dee29a23aef709c19ff5007",
+      "note": "客户端 DRC 通过（通道 lceda-pro-cli）",
+      "entryHash": "d2cc3c7cb9711bb61cf3737edf28cf548fa4092605fe99bd8d594abecdf0c0b9"
     }
   ]
 }

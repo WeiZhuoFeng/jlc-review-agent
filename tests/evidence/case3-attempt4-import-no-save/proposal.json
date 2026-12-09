@@ -1,0 +1,6 @@
+{ "changes": [
+  { "op": "sch.setNoConnect", "target": { "kind": "pin", "ref": "U1.6" },
+    "params": {}, "rationale": "STDBY 开漏状态输出，有意不接，显式 NC" },
+  { "op": "pcb.importChanges", "target": { "kind": "project", "ref": "case3" },
+    "params": {}, "rationale": "把原理图变更同步到 PCB，消除 Import Changes 网表不一致" }
+] }
