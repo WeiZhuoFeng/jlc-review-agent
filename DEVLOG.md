@@ -185,4 +185,19 @@
 - 本地：4 组提交就绪，工作区干净
 - 远端：待推送（以 `ls-remote` 复核为准）
 
+---
+
+## 2026-12-09 · 让别人 clone 后能真正跑起来
+
+**动机**：外部人员 clone 仓库后无法复现案例——`examples/` 只有 `.gitkeep`，而 case1/2/3 写死要读练习板 `li-ion-555-breathing.eprj3` 和 `design.json`，二者都在仓库外的 `jlc-practice/`。这是可复现性硬缺口，直接影响赛事"可运行测试案例"评分。
+
+**本轮改动**（纯文件操作，不涉及 EDA 会话/bridge/提权）：
+1. 把 `li-ion-555-breathing.eprj3`（593 KB）与 `design.json`（21 KB）复制进 `examples/`。只复制未 `open`，避免客户端回写索引污染副本；原练习板 `jlc-practice/` 未触碰（实测 `P1.esch2` mtime 仍为 12-08 21:42）。
+2. 三个案例路径改为仓库内相对路径：`PROJECT=examples/...`、`DESIGN=examples/design.json`；`BRIDGE` 改为"需自行安装官方 skill"的说明。只改路径字符串，预期结果与实测记录一字未动。
+3. README 修正五处立项时过时描述（当前状态、运行命令归属、测试案例表、已知限制、路线图勾选），新增"别人如何快速复现"节（对话式 + 命令行两条路径、前置依赖、无 bridge 报 `indeterminate` 属正确、`apply` 是骨架的诚实说明）。"审查 Skill"节里的准确描述未动。
+
+**自检结果**：示例工程完整（`.esch2`/`.epcb2`/`design.json` 齐全）；无残留 `<path-to>`；`schema_checks.py` 30 项、`state_checks.py` 12 项、`py_compile` 全过。
+
+**意义**：这一步把作品从"能交付"变成"别人拿到就能用"——补上了赛事可复现性的最后缺口。与 `apply` 闭环（卡在网表同步）无关，是独立且确定的收益。
+
 

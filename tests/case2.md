@@ -21,9 +21,9 @@ lceda-pro session list    # 期望存在指向本工程的 alive 会话
 ## 运行命令
 
 ```bash
-PROJECT=<path-to>/li-ion-555-breathing.eprj3
-BRIDGE=<path-to>/easyeda-eprj3/scripts/eda.js
-DESIGN=<path-to>/design.json
+PROJECT=examples/li-ion-555-breathing.eprj3       # 仓库内示例工程（随仓库分发）
+BRIDGE=<easyeda-eprj3-skill>/scripts/eda.js        # 需自行安装官方 easyeda-eprj3 skill
+DESIGN=examples/design.json                        # 本地 advisory DRC 用工程自身规则
 NODE=$(command -v node)
 
 python scripts/check_project.py \

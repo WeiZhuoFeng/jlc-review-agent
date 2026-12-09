@@ -12,7 +12,7 @@
 
 核心取向是**人在回路**：Agent 不替工程师拍板，只负责把「哪里有问题、建议怎么改、改完验证了什么」讲清楚，把决定权留在人手上。
 
-> 当前状态：**立项与脚手架阶段**。仓库结构、工程数据路线、依赖来源已确定；审查逻辑与测试案例尚未实现，详见 [状态](#状态与路线图)。
+> 当前状态：**骨架已完成并通过自检**。审查 Skill 契约、规则表、5 个脚本、3 个测试案例均已实现；审批门禁（哈希链、无后门、白名单）可验证。核心闭环的 `apply` 写入仍待接入真实 EDA 会话，属已知限制，详见 [审查 Skill](#审查-skill) 与 [状态](#状态与路线图)。
 
 ## 使用场景
 
@@ -48,7 +48,50 @@ lceda-pro doctor        # 期望 ok:true、connected:true、versionMatch:true
 lceda-pro mode query    # 记录运行模式（ONLINE / HALF_OFFLINE / OFFLINE）
 ```
 
-## 运行命令
+## 别人如何快速复现
+
+本作品不是一个装进嘉立创的插件，而是一份跑在 DSH / WorkBuddy 里的**工作流 Skill** + 一组脚本。别人拿到后按下面两条路径之一使用。
+
+### 前置（一次性）
+
+| 依赖 | 要求 | 用途 |
+|---|---|---|
+| 嘉立创 EDA 专业版 | ≥ 4.1.70（Source API ≥ 4.1.83，NC 标记 ≥ 4.1.116） | 提供 `lceda-pro` CLI，唯一能读写 `.eprj3` 的通道 |
+| DSH 或 WorkBuddy | 任一宿主 | 承载 Skill、跑对话 |
+| Node.js / Python | Node ≥ 18，Python 3 标准库 | 跑官方 bridge 与本仓库脚本 |
+| 官方 Skill | `easyeda-cli` + `easyeda-eprj3`（见[依赖](#依赖的官方-skill-与许可)） | CLI 驱动与 `.eprj3` 构造/检查 |
+
+仓库已随附示例工程 `examples/li-ion-555-breathing.eprj3` 与 `examples/design.json`，clone 后即可用，无需自己造工程。
+
+### 路径 A：对话式（主用法）
+
+```text
+1. git clone 本仓库
+2. 把 skills/review/SKILL.md 喂给你的 DSH（或作为 Skill 加载）
+3. 在对话里说："用审查 Skill 检查 examples/li-ion-555-breathing.eprj3，给出问题清单和改版方案"
+4. 看 Agent 按 inspect → plan → await_confirm → apply → verify 走；到 await_confirm 会停下等你批准
+5. 你回"批准"或"驳回"，它才继续（驳回会带着理由回 plan 重出方案）
+```
+
+### 路径 B：命令行（评审复现用）
+
+```bash
+git clone https://github.com/WeiZhuoFeng/jlc-review-agent.git && cd jlc-review-agent
+lceda-pro open --path examples/li-ion-555-breathing.eprj3
+lceda-pro doctor        # 期望 ok:true / connected:true / versionMatch:true
+# 然后按 tests/case1.md 的命令跑 check_project.py，对照文档预期结果
+python tests/schema_checks.py .review/decision-log.schema.json   # 30 项断言
+python tests/state_checks.py                                     # 12 项状态用例
+```
+
+### 两个必读说明
+
+- **无 bridge 时输出 `indeterminate` 是正确行为，不是失败**：确定性判定要求 `doctor` 三项均正常；没有客户端会话时 Skill 会如实报"不可判定"，不会假装通过。
+- **`apply` 目前是骨架**：真实 EDA 写入尚未接入，走到执行会抛未实现 → 回滚 → 记 `aborted`，这是**已知限制而非 bug**。当前可稳定体验的是"检查 → 方案 → 审批门禁 → 复验判定"这几步。
+
+## 官方工具链参考（构造/导出工程用）
+
+> 以下是嘉立创官方 `easyeda-eprj3` skill 的命令，用于**构造和导出**工程，不是本审查 Agent 的入口。本作品的运行入口见下方 [审查 Skill → 运行](#运行)。
 
 ```bash
 # 环境自检
@@ -69,18 +112,19 @@ node scripts/eda.js run --dir <project>.eprj3 --file check.js --pcb
 node scripts/eda.js run --dir <project>.eprj3 --file export.js --pcb --save
 ```
 
-> 上述 `scripts/build.js`、`scripts/eda.js` 来自官方 `easyeda-eprj3` skill，本仓库后续会以 `skills/` 形式固化调用封装。
+> 上述 `scripts/build.js`、`scripts/eda.js` 来自官方 `easyeda-eprj3` skill，本仓库通过 BRIDGE 参数引用它们，不复制其实现。
 
 ## 测试案例与预期结果
 
-赛事要求 ≥3 个可运行测试案例。下列为**规划中的验收标准**，当前尚未实现（实现后此表会更新为可通过的命令与真实输出）：
+赛事要求 ≥3 个可运行测试案例。三个案例均已实现并在真实工程上跑通，输入为仓库内 `examples/li-ion-555-breathing.eprj3`（反面教材），预期结果与实际输出见各案例文档：
 
-| # | 案例 | 输入 | 预期结果 | 状态 |
+| # | 案例 | 验证点 | 预期结果 | 文档 |
 |---|---|---|---|---|
-| 1 | 未连接引脚检出 | 含 1 个悬空引脚的原理图 | 报出 `E001` 级别问题，定位到 器件+引脚，且不误报显式 NC 引脚 | 规划中 |
-| 2 | 极性接反检出 | LED / 电解电容正极接地的原理图 | 报出极性反转问题，并给出正确接法 | 规划中 |
-| 3 | 改版后复验 | 审批通过的最小 diff | 写入后网表与 DRC 复验通过，输出前后对照 | 规划中 |
-| 4 | 只读不写 | 任意工程 | 检查阶段结束后工作区文件哈希不变 | 规划中 |
+| 1 | 检查能力与防误报 | U1.6 无 NC 标记；TLC555 不误报；扩展名已修正 | 客户端 `passed:false` / 1 类 Netlist Error；`findings:[]`；只读不改工程 | [case1.md](tests/case1.md) |
+| 2 | DRC 判定口径 | 只认客户端，本地 33 处仅 advisory | 客户端 1 类 Netlist Error / 0 间距违规；本地 33 处不参与判定 | [case2.md](tests/case2.md) |
+| 3 | 审批门禁 | 没批准不许动工程 | 未批准零改动、无后门、`diffHash` 校验；当前写入未接 EDA → 回滚 `aborted` | [case3.md](tests/case3.md) |
+
+> 无 bridge 时输出 `indeterminate` 是**正确行为**，不算案例失败——确定性判定要求 `lceda-pro doctor` 三项均正常。
 
 ## 工程数据决策：一律使用本地 `.eprj3`
 
@@ -97,7 +141,7 @@ node scripts/eda.js run --dir <project>.eprj3 --file export.js --pcb --save
 - **客户端自动布线器不遵守 `design.json` 的间距规则**：实测路由器按自身更小间距布线，本地 DRC 会报大量间距项，而客户端 DRC 通过。要 10 mil 干净需手写走线或改工程规则配置。
 - **No-Connect 与 `"NC"` 不等价**：`design.json` 里标 `"NC"` 只保证不生成连线，不会在图页生成 No-Connect 图元，客户端仍可能报空网络焊盘。
 - **本地 DRC 为近似**：AABB 包络在斜角、圆弧、异形焊盘处偏保守。
-- **审查逻辑尚未实现**：当前仓库只有立项脚手架、工程数据路线与依赖说明。
+- **核心闭环未打通**：`apply` 的真实 EDA 写入尚未接入，且改原理图后需解决网表同步（Import Changes）才能让 DRC 归零；详见 [审查 Skill → 已知限制](#已知限制)。
 
 ## 依赖的官方 Skill 与许可
 
@@ -132,11 +176,13 @@ node scripts/eda.js run --dir <project>.eprj3 --file export.js --pcb --save
 - [x] 官方 CLI 工具链跑通（本地 `.eprj3` 构造 → 客户端布线 → Gerber/BOM/坐标导出）
 - [x] 工程数据路线拍板（本地 `.eprj3`）
 - [x] 仓库脚手架与记录归档
-- [ ] 只读检查器（规则引擎部分）
-- [ ] LLM 语义审查层
-- [ ] 改版 diff 生成与审批状态机
-- [ ] 写入白名单与复验闭环
-- [ ] ≥3 个可运行测试案例
+- [x] 只读检查器（规则引擎部分，含 DFM/交付物检查）
+- [x] 改版 diff 生成与审批状态机（7 状态 + 哈希链，30/12 项自检通过）
+- [x] 写入白名单与快照/回滚骨架
+- [x] ≥3 个可运行测试案例（真实工程实跑）
+- [ ] LLM 语义审查层（需求一致性判定）
+- [ ] 写入白名单接真实 EDA + 网表同步（Import Changes），打通复验闭环
+- [ ] 供应链数据采集（当前快照为空）
 
 ## 记录约定
 

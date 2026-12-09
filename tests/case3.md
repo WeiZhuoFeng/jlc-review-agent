@@ -8,7 +8,7 @@
 
 ```bash
 mkdir -p jlc-practice_tmpcases
-cp -r <path-to>/li-ion-555-breathing.eprj3 jlc-practice_tmpcases/case3
+cp -r examples/li-ion-555-breathing.eprj3 jlc-practice_tmpcases/case3
 ```
 
 ## 前置条件
@@ -20,8 +20,8 @@ cp -r <path-to>/li-ion-555-breathing.eprj3 jlc-practice_tmpcases/case3
 ```bash
 TMP=jlc-practice_tmpcases/case3
 LOG=tests/evidence/case3/decision-log.json
-BRIDGE=<path-to>/easyeda-eprj3/scripts/eda.js
-DESIGN=<path-to>/design.json
+BRIDGE=<easyeda-eprj3-skill>/scripts/eda.js        # 需自行安装官方 easyeda-eprj3 skill
+DESIGN=examples/design.json                        # 本地 advisory DRC 用工程自身规则
 
 # 1) 只读检查
 python scripts/check_project.py --project "$TMP" --out tests/evidence/case3 \
