@@ -252,7 +252,8 @@ def main(argv=None) -> int:
     # 客户端 DRC：有 --client 走 lceda-pro CLI（与 verify/apply 同一条稳定通道），
     # 否则降级 eda.js（实测 eda.js 在 4.1.128 下会 300s 超时并残留会话）
     if args.client:
-        result['clientDrc'] = eda_cli.collect_client_drc_cli(project, args.client, out_dir)
+        result['clientDrc'] = eda_cli.collect_client_drc_cli(
+            project, args.client, out_dir, with_categories=True)
     else:
         result['clientDrc'] = collect_client_drc(project, args.bridge, out_dir,
                                                  resolve_node(args.node))
