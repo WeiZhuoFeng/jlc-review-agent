@@ -236,11 +236,14 @@ lceda-pro open --path <PROJECT>
 lceda-pro doctor          # 期望 ok:true / connected:true / versionMatch:true
 
 # 2. 只读检查
+#    NODE：Windows 下 `$(command -v node)` 常返回 /c/.../node 形式，Python subprocess 不认，
+#          会报 node-not-found → indeterminate。请直接写 node.exe 的绝对路径，例如
+#          --node "D:/tools/node/node.exe"；macOS/Linux 可用 "$(command -v node)"。
 python scripts/check_project.py \
   --project <PROJECT> --out tests/evidence/case1 \
   --client "$(command -v lceda-pro)" \
   --bridge <easyeda-eprj3>/scripts/eda.js \
-  --node "$(command -v node)" \
+  --node "<NODE_EXE>" \
   --design <DESIGN>
 
 # 3. 初始化审批链并记录 inspect

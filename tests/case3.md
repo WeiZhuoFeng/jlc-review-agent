@@ -8,29 +8,36 @@
 
 ```bash
 mkdir -p jlc-practice_tmpcases
-cp -r examples/li-ion-555-breathing.eprj3 jlc-practice_tmpcases/case3
+cp -r examples/li-ion-555-breathing.eprj3 jlc-practice_tmpcases/case3.eprj3
 ```
+
+> 副本目录**必须带 `.eprj3` 后缀**：`lceda-pro open --path` 只接受 `.eprj/.eprj2/.eprj3` 结尾的路径，否则报 `INVALID_ARGS`。
 
 ## 前置条件
 
-同 case1：`lceda-pro open --path jlc-practice_tmpcases/case3`，`doctor` 三项正常。无 bridge 时 `indeterminate` 属正确行为。
+同 case1：`lceda-pro open --path jlc-practice_tmpcases/case3.eprj3`，`doctor` 三项正常。无 bridge 时 `indeterminate` 属正确行为。
 
 ## 运行命令
 
 ```bash
-TMP=jlc-practice_tmpcases/case3
+TMP=jlc-practice_tmpcases/case3.eprj3
 LOG=tests/evidence/case3/decision-log.json
 BRIDGE=<easyeda-eprj3-skill>/scripts/eda.js        # 需自行安装官方 easyeda-eprj3 skill
 DESIGN=examples/design.json                        # 本地 advisory DRC 用工程自身规则
 
+# NODE：Windows 下 `$(command -v node)` 常返回 /c/.../node 形式，Python subprocess 不认，
+# 会报 node-not-found → indeterminate。请直接写 node.exe 的绝对路径，如：
+#   NODE="D:/tools/node/node.exe"
+# macOS / Linux 用 `NODE=$(command -v node)` 即可。
+
 # 1) 只读检查
 python scripts/check_project.py --project "$TMP" --out tests/evidence/case3 \
-    --client "$(command -v lceda-pro)" --bridge "$BRIDGE" --node "$(command -v node)" \
+    --client "$(command -v lceda-pro)" --bridge "$BRIDGE" --node "$NODE" \
     --design "$DESIGN"
 
 # 2) 初始化审批链，写入 inspect 状态
 python scripts/state.py init --log "$LOG" \
-    --project-path jlc-practice_tmpcases/case3 --name case3
+    --project-path jlc-practice_tmpcases/case3.eprj3 --name case3
 python scripts/state.py append --log "$LOG" --state inspect --from null \
     --actor agent:case3 --target-kind project --target-ref case3
 

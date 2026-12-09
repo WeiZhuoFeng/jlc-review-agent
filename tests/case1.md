@@ -40,6 +40,8 @@ lceda-pro session list
 PROJECT=examples/li-ion-555-breathing.eprj3       # 仓库内示例工程（随仓库分发）
 BRIDGE=<easyeda-eprj3-skill>/scripts/eda.js        # 需自行安装官方 easyeda-eprj3 skill
 DESIGN=examples/design.json                        # 本地 advisory DRC 用工程自身规则
+# Windows：`command -v node` 常返回 /c/.../node 形式，Python subprocess 不认 →
+# 请改用 node.exe 绝对路径，如 NODE="D:/tools/node/node.exe"；macOS/Linux 用下面这行。
 NODE=$(command -v node)
 
 python scripts/check_project.py \
