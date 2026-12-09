@@ -26,7 +26,7 @@
 | 4 | 审批门禁：显式批准、落盘可审计、可回滚 | 未批准零改动；无跳过参数；哈希链防篡改；改前快照失败回滚 | ✅ 完成并通过门禁回归 | [case3](tests/case3.md)、[schema](.review/decision-log.schema.json) |
 | 5 | EDA 接入：本地 `.eprj3` + CLI + 官方 API | 不依赖云端工程；DRC 只认客户端结果 | ✅ 完成 | 见下方「工程数据决策」节 |
 | 6 | 平台无关：同一份 SKILL.md 跨宿主可用 | 不调用宿主专有 API、无机器绝对路径 | ✅ 完成 | [SKILL.md](skills/review/SKILL.md) 第 7 节 |
-| 7 | 开源交付物：公开仓库 + 连续 commit + 中文 README + ≥3 案例 | 仓库公开、从立项起连续 commit、README 含安装/运行/预期、3 案例可跑 | ✅ 完成（9 个 commit，12/8→12/9） | 本文件、[DEVLOG.md](DEVLOG.md)、[tests/](tests/) |
+| 7 | 开源交付物：公开仓库 + 连续 commit + 中文 README + ≥3 案例 | 仓库公开、从立项起连续 commit、README 含安装/运行/预期、3 案例可跑 | ✅ 完成（自 2026-12-08 立项起连续 commit；数量随迭代增长，详见 git log） | 本文件、[DEVLOG.md](DEVLOG.md)、[tests/](tests/) |
 | 8 | 模型验证：基于 DSH（DeepSeek）运行全部案例 | 记录模型版本、运行命令与结果 | ✅ 完成（DeepSeek-V4.1-Flash） | [三个案例](#测试案例与预期结果)、DEVLOG.md |
 | 9 | 演示视频 | 展示项目结构、检查能力、审批门禁与已知限制 | ⬜ 待录制 | 录制脚本见工作区过程文件（不入库） |
 
