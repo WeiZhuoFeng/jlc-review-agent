@@ -31,6 +31,7 @@ OPS = {
     'pcb.silkAvoid': '丝印避让焊盘',
     'pcb.edgeFit': '板框贴合',
     'pcb.keepout': '调整 keepout',
+    'pcb.importChanges': '把原理图变更同步到 PCB（消除 Import Changes 网表不一致）',
 }
 
 # 可由 inspect 结果自动推导的变更

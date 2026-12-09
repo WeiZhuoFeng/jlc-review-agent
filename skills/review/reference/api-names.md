@@ -70,14 +70,29 @@ const details = await eda.pcb_Drc.check(true, false, true);
 | 无头写盘 | `saveFileToFileSystem` | `await eda.sys_FileSystem.saveFileToFileSystem(uri, fileData, fileName?)` | ≥ 4.1.70 | 实测 |
 | 弹窗保存 | `saveFile` | `await eda.sys_FileSystem.saveFile(fileData, fileName?)` | ≥ 4.1.70 | 实测（**CLI 不可用**） |
 
+### D-2. PCB 文档操作（原理图 ↔ PCB 同步）
+
+| 用途 | 真实名称 | 调用形态 | 版本门槛 | 验证状态 |
+|---|---|---|---|---|
+| 原理图 → PCB 同步 | `importChanges` | `await eda.pcb_Document.importChanges(uuid?, force?)` | 文档未标注门槛（本机 4.1.126 存在） | **实测（单独）** |
+| 反向同步 | `importChanges` | `await eda.sch_Document.importChanges(force?)` | 同上 | 文档 |
+
+- `uuid` 省略时默认取「同一 Board 下关联的原理图」；传入游离 PCB 或导入失败返回 `false`。
+- `force=true`：跳过「导入更新」弹窗、自动全量导入并**等待导入完成后再返回**。无头 / CLI 环境必须传 `true`，否则会尝试弹窗。
+- 返回 `boolean`。
+- 前置条件：PCB 文档必须已激活（`openDocument` + `waitForDocumentReady`）。
+- **验证范围仅限单独调用**：本文件不记录「打 NC + 同步」组合的效果，组合结论留待第 4 步实跑后再写。
+
 ### E. Source API（改版执行用）
 
 | 用途 | 真实名称 | 调用形态 | 版本门槛 | 验证状态 |
 |---|---|---|---|---|
-| 打 No-Connect | `setNoConnect` | `await eda.sch_SourcePin.setNoConnect({...})` | ≥ 4.1.116 | 实测（签名）/ 未实调 |
+| 打 No-Connect | `setNoConnect` | `await eda.sch_SourcePin.setNoConnect({...})` | ≥ 4.1.116 | 实测 |
 | 等落盘 | `waitForPersistReady` | `await eda.sch_SourceDocument.waitForPersistReady({projectId, timeoutMs?})` | ≥ 4.1.106 | 文档 |
 | 等画布/读模型一致 | `waitForAllDocsConsistent` | `await eda.sch_Document.waitForAllDocsConsistent({timeoutMs?})` | ≥ 4.1.118 | 文档 |
 | 放器件 | `add` | `await eda.sch_SourcePrimitiveComponent.add({...})` | ≥ 4.1.83 | 文档 |
+
+> **`setNoConnect` 的界限**：仅验证写入成功；**该 op 本身不消除 `Import Changes` 错误**，DRC 归零依赖 `pcb.importChanges`。（04 实测：打 NC 后 DRC 仍 `false → false`。）
 
 ---
 
@@ -127,6 +142,9 @@ const details = await eda.pcb_Drc.check(true, false, true);
 | `pcb_Drc.check` 的返回类型 | 随 `includeVerboseError` 变化：`false`→boolean，`true`→数组（且顶层是类别数） |
 | `createProject` 的 `fileFormat` | 仅半离线/离线生效，ONLINE 下被忽略 |
 | 自动布线器遵守谁的间距 | 遵守工程自身的规则配置，**不遵守** `design.json` 的 `pcb.rules` |
+| `waitForReady` 返回 `true` ≠ 工程树就绪 | 紧接着调 `getAllPcbsInfo()` / `getAllSchematicPagesInfo()` **仍可能返回空数组**；必须轮询（500ms × 最多 40 次）后才能取 uuid |
+| `open --path` 的目录名 | **必须**以 `.eprj/.eprj2/.eprj3` 结尾；`xxx.snapshot` 这类名字会直接报 `INVALID_ARGS` |
+| `importChanges` 的前置 | 必须 PCB 文档已激活（`openDocument` + `waitForDocumentReady`），且 `force=true` 才不会弹「导入更新」窗 |
 
 ---
 

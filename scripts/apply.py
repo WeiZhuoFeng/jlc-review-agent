@@ -7,11 +7,23 @@
      不接受命令行传入的批准信息。
   3. 操作必须命中 ALLOWED_OPS 白名单，列表外直接拒绝；白名单是机器可读的。
 
+EDA 相关 op 的执行方式：
+  lceda-pro open --path <dir>.eprj3 --headless true
+  → lceda-pro invoke --session <id> --code-file <js>
+  → lceda-pro session close --session <id> --destroy（finally 保证）
+
+临时 JS 写在仓库内 `_review_tmp/`，**不放工程目录、不放系统 temp**；
+成功与失败路径都会删除，不留残留。
+
+执行顺序：严格按 diff['changes'] 的给定顺序执行，**不排序、不去重**——
+顺序由 plan 阶段产出决定（例如 sch.setNoConnect 必须早于 pcb.importChanges）。
+
 用法（批准动作由人先写入日志）：
   python scripts/state.py append --log <log> --state apply --from await_confirm \
       --approved-by human:<id> --approval-source human-cli --diff-hash <sha256:..> ...
   python scripts/apply.py --log <log> --diff <diff.json> --project <x.eprj3> \
-      --snapshot <snapshot_dir> --actor agent:review
+      --snapshot <snapshot_dir> --actor agent:review \
+      [--client <lceda-pro>] [--bridge <eda.js>] [--node <node.exe>]
 """
 from __future__ import annotations
 
@@ -19,24 +31,115 @@ import argparse
 import json
 import os
 import shutil
+import subprocess
 import sys
+import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import state  # noqa: E402
 
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+TMP_DIR = os.path.join(REPO_ROOT, '_review_tmp')
+
 
 # --------------------------------------------------------------------------
-# 机器可读白名单：只有这里列出的 op 允许执行
+# 执行上下文：所有路径均由命令行传入，代码内不写死任何机器绝对路径
 # --------------------------------------------------------------------------
-def _op_rename(project_dir: str, change: dict) -> dict:
+class Ctx(object):
+    """handler 执行上下文。"""
+
+    def __init__(self, project_dir, actor, client=None, bridge=None, node=None):
+        self.project_dir = os.path.abspath(project_dir)
+        self.actor = actor
+        self.client = client
+        self.bridge = bridge
+        self.node = node
+
+    def require_client(self):
+        if not self.client or not os.path.isfile(self.client):
+            raise RuntimeError('该 op 需要 EDA 客户端：请用 --client 传入 lceda-pro 可执行文件路径')
+        return self.client
+
+
+# --------------------------------------------------------------------------
+# CLI 调用与信封解析
+# --------------------------------------------------------------------------
+def _parse_envelope(text: str) -> dict:
+    text = (text or '').strip()
+    start = text.find('{')
+    if start < 0:
+        raise RuntimeError('CLI 输出中找不到 JSON 信封：%r' % text[:200])
+    return json.loads(text[start:])
+
+
+def _run_cli(cmd, timeout, what):
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True,
+                           encoding='utf-8', errors='replace', timeout=timeout)
+    except subprocess.TimeoutExpired:
+        raise RuntimeError('%s 超时（%ss）' % (what, timeout))
+    except OSError as exc:
+        raise RuntimeError('%s 无法启动：%s' % (what, exc))
+    env = _parse_envelope(r.stdout)
+    if not env.get('ok'):
+        err = env.get('error') or {}
+        raise RuntimeError('%s 失败：[%s] %s' % (what, err.get('code'), err.get('message')))
+    return env.get('value')
+
+
+def _run_in_eda_session(ctx, js_body: str) -> dict:
+    """开一次无头会话执行 js_body，无论成败都关会话并删除临时脚本。"""
+    client = ctx.require_client()
+
+    # 实测：open --path 只接受 .eprj/.eprj2/.eprj3 结尾的路径
+    if not ctx.project_dir.lower().endswith('.eprj3'):
+        raise RuntimeError(
+            '工程路径必须以 .eprj3 结尾（收到：%s）；'
+            'lceda-pro open --path 只接受 .eprj/.eprj2/.eprj3' % ctx.project_dir)
+
+    os.makedirs(TMP_DIR, exist_ok=True)
+    fd, js_path = tempfile.mkstemp(suffix='.js', dir=TMP_DIR)
+    session_id = None
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8', newline='\n') as f:
+            f.write(js_body)
+
+        opened = _run_cli(
+            [client, 'open', '--path', ctx.project_dir.replace('\\', '/'), '--headless', 'true'],
+            180, 'open')
+        session_id = (opened or {}).get('sessionId')
+        if not session_id:
+            raise RuntimeError('open 未返回 sessionId：%r' % (opened,))
+
+        return _run_cli(
+            [client, 'invoke', '--session', session_id, '--code-file', js_path.replace('\\', '/')],
+            600, 'invoke')
+    finally:
+        if session_id:
+            try:
+                subprocess.run([client, 'session', 'close', '--session', session_id, '--destroy'],
+                               capture_output=True, text=True, encoding='utf-8',
+                               errors='replace', timeout=120)
+            except Exception:  # noqa: BLE001
+                pass
+        try:
+            os.unlink(js_path)
+        except OSError:
+            pass
+
+
+# --------------------------------------------------------------------------
+# op：交付物改名
+# --------------------------------------------------------------------------
+def _op_rename(ctx, change: dict) -> dict:
     """交付物改名：只在工程目录内、且不覆盖已有文件。"""
     src_name = change['params']['from']
     dst_name = change['params']['to']
-    src = os.path.abspath(os.path.join(project_dir, src_name))
-    dst = os.path.abspath(os.path.join(project_dir, dst_name))
-    if os.path.dirname(src) != os.path.abspath(project_dir):
+    src = os.path.abspath(os.path.join(ctx.project_dir, src_name))
+    dst = os.path.abspath(os.path.join(ctx.project_dir, dst_name))
+    if os.path.dirname(src) != os.path.abspath(ctx.project_dir):
         raise PermissionError('源文件不在工程根目录：%s' % src_name)
-    if os.path.dirname(dst) != os.path.abspath(project_dir):
+    if os.path.dirname(dst) != os.path.abspath(ctx.project_dir):
         raise PermissionError('目标文件不在工程根目录：%s' % dst_name)
     if not os.path.isfile(src):
         raise FileNotFoundError(src_name)
@@ -46,18 +149,144 @@ def _op_rename(project_dir: str, change: dict) -> dict:
     return {'renamed': [src_name, dst_name]}
 
 
+# --------------------------------------------------------------------------
+# op：打 No-Connect（实测于 04：返回 ok，磁盘新增 ATTR key=NO_CONNECT）
+# --------------------------------------------------------------------------
+def _op_set_no_connect(ctx, change: dict) -> dict:
+    ref = change['target']['ref']
+    if '.' not in ref:
+        raise ValueError('target.ref 应为 <位号>.<引脚号>，收到：%s' % ref)
+    designator, pin_number = ref.split('.', 1)
+
+    js = """
+const out = {};
+const DESIGNATOR = %s;
+const PIN_NUMBER = %s;
+await eda.dmt_Project.waitForReady(undefined, 60000);
+const proj = await eda.dmt_Project.getCurrentProjectInfo();
+if (!proj) throw new Error('PROJECT_NOT_READY');
+
+// 实测：waitForReady 返回 true 后工程树仍可能为空，必须轮询
+let schs = [], pages = [];
+for (let i = 0; i < 40; i++) {
+  schs = (await eda.dmt_Schematic.getAllSchematicsInfo()) || [];
+  pages = (await eda.dmt_Schematic.getAllSchematicPagesInfo()) || [];
+  if (schs.length && pages.length) break;
+  await new Promise(function (r) { setTimeout(r, 500); });
+}
+if (!pages.length) throw new Error('SCH_PAGE_NOT_FOUND_AFTER_POLL');
+
+const identity = { projectId: proj.uuid, schematicName: schs[0].name, pageName: pages[0].name };
+
+const tabId = await eda.dmt_EditorControl.openDocument(pages[0].uuid);
+if (!tabId) throw new Error('OPEN_PAGE_FAILED');
+const ready = await eda.dmt_EditorControl.waitForDocumentReady(tabId, 60000);
+if (!ready) throw new Error('PAGE_NOT_READY');
+
+const comp = await eda.sch_SourcePrimitiveComponent.get(
+  Object.assign({}, identity, { designator: DESIGNATOR }));
+if (!comp || !comp.ok) throw new Error('COMPONENT_NOT_FOUND: ' + JSON.stringify(comp && comp.error));
+const primitiveId = comp.value.primitiveId;
+
+const geo = await eda.sch_SourcePin.getGeometry(Object.assign({}, identity, { primitiveId: primitiveId }));
+if (!geo || !geo.ok) throw new Error('PIN_GEOMETRY_FAILED: ' + JSON.stringify(geo && geo.error));
+const pin = (geo.value || []).find(function (p) { return String(p.pinNumber) === String(PIN_NUMBER); });
+if (!pin) throw new Error('PIN_NOT_FOUND: ' + PIN_NUMBER);
+
+const res = await eda.sch_SourcePin.setNoConnect(Object.assign({}, identity, {
+  primitiveId: primitiveId, pinId: pin.pinId, noConnect: true
+}));
+if (!res || !res.ok) throw new Error('SET_NO_CONNECT_FAILED: ' + JSON.stringify(res && res.error));
+
+const consistent = await eda.sch_Document.waitForAllDocsConsistent({ timeoutMs: 60000 });
+const persist = await eda.sch_SourceDocument.waitForPersistReady({ projectId: proj.uuid, timeoutMs: 120000 });
+return {
+  designator: DESIGNATOR, pinNumber: String(PIN_NUMBER),
+  primitiveId: primitiveId, pinId: pin.pinId, noConnect: true,
+  consistent: consistent, persist: persist
+};
+""" % (json.dumps(designator), json.dumps(str(pin_number)))
+
+    value = _run_in_eda_session(ctx, js)
+    if not value or value.get('noConnect') is not True:
+        raise RuntimeError('setNoConnect 未返回成功标记：%r' % (value,))
+    consistent = value.get('consistent') or {}
+    persist = value.get('persist') or {}
+    if not consistent.get('ok'):
+        raise RuntimeError('waitForAllDocsConsistent 未通过：%r' % (consistent,))
+    if not persist.get('ok'):
+        raise RuntimeError('waitForPersistReady 未通过：%r' % (persist,))
+    return {
+        'designator': value.get('designator'),
+        'pinNumber': value.get('pinNumber'),
+        'primitiveId': value.get('primitiveId'),
+        'pinId': value.get('pinId'),
+        'noConnect': True,
+    }
+
+
+# --------------------------------------------------------------------------
+# op：原理图 → PCB 同步（Import Changes 的自动化）
+# --------------------------------------------------------------------------
+def _op_import_changes(ctx, change: dict) -> dict:
+    js = """
+await eda.dmt_Project.waitForReady(undefined, 60000);
+const proj = await eda.dmt_Project.getCurrentProjectInfo();
+if (!proj) throw new Error('PROJECT_NOT_READY');
+
+// 实测：waitForReady 返回 true 后 getAllPcbsInfo() 仍可能为空，必须轮询
+let pcbs = [];
+for (let i = 0; i < 40; i++) {
+  pcbs = (await eda.dmt_Pcb.getAllPcbsInfo()) || [];
+  if (pcbs.length) break;
+  await new Promise(function (r) { setTimeout(r, 500); });
+}
+if (!pcbs.length) throw new Error('PCB_NOT_FOUND_AFTER_POLL');
+
+const tabId = await eda.dmt_EditorControl.openDocument(pcbs[0].uuid);
+if (!tabId) throw new Error('OPEN_PCB_FAILED');
+const ready = await eda.dmt_EditorControl.waitForDocumentReady(tabId, 60000);
+if (!ready) throw new Error('PCB_DOC_NOT_READY');
+
+// force=true：跳过「导入更新」弹窗并等待导入完成（无头环境不能弹窗）
+const imported = await eda.pcb_Document.importChanges(undefined, true);
+
+const consistent = await eda.sch_Document.waitForAllDocsConsistent({ timeoutMs: 60000 });
+const persist = await eda.sch_SourceDocument.waitForPersistReady({ projectId: proj.uuid, timeoutMs: 120000 });
+return { pcbUuid: pcbs[0].uuid, imported: imported, consistent: consistent, persist: persist };
+"""
+
+    value = _run_in_eda_session(ctx, js)
+    if not value or value.get('imported') is not True:
+        raise RuntimeError('importChanges 未返回 true：%r' % (value,))
+    consistent = value.get('consistent') or {}
+    persist = value.get('persist') or {}
+    if not consistent.get('ok'):
+        raise RuntimeError('waitForAllDocsConsistent 未通过：%r' % (consistent,))
+    if not persist.get('ok'):
+        raise RuntimeError('waitForPersistReady 未通过：%r' % (persist,))
+    return {'pcbUuid': value.get('pcbUuid'), 'imported': True}
+
+
+# --------------------------------------------------------------------------
+# 占位 op
+# --------------------------------------------------------------------------
 def _not_implemented(op: str):
-    def _handler(project_dir: str, change: dict) -> dict:
+    def _handler(ctx, change: dict) -> dict:
         raise NotImplementedError(
-            '%s 需要 EDA 客户端桥（Source API），骨架阶段未实现；拒绝假装成功' % op)
+            '%s 尚未实现（需要 Source API 调用）；拒绝假装成功' % op)
     return _handler
 
 
+# --------------------------------------------------------------------------
+# 机器可读白名单：只有这里列出的 op 允许执行
+# --------------------------------------------------------------------------
 ALLOWED_OPS = {
-    'sch.setNoConnect': _not_implemented('sch.setNoConnect'),
+    'sch.setNoConnect': _op_set_no_connect,
     'sch.replacePart': _not_implemented('sch.replacePart'),
     'sch.addDecap': _not_implemented('sch.addDecap'),
     'sch.fixNetLabel': _not_implemented('sch.fixNetLabel'),
+    'pcb.importChanges': _op_import_changes,
     'pcb.silkAvoid': _not_implemented('pcb.silkAvoid'),
     'pcb.edgeFit': _not_implemented('pcb.edgeFit'),
     'pcb.keepout': _not_implemented('pcb.keepout'),
@@ -65,6 +294,9 @@ ALLOWED_OPS = {
 }
 
 
+# --------------------------------------------------------------------------
+# 门禁与快照
+# --------------------------------------------------------------------------
 def load_last_apply(log_path: str, schema_path: str) -> dict:
     schema = state.load_schema(schema_path)
     data = state.load_log(log_path)
@@ -93,6 +325,7 @@ def rollback(project_dir: str, snapshot_dir: str) -> None:
         shutil.copytree(snapshot_dir, project_dir)
 
 
+# --------------------------------------------------------------------------
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(
         description='apply 阶段（无跳过审批的参数；批准只认落盘记录）')
@@ -102,6 +335,9 @@ def main(argv=None) -> int:
     p.add_argument('--snapshot', required=True, help='快照目录（不得已存在）')
     p.add_argument('--actor', required=True)
     p.add_argument('--schema', default=state.DEFAULT_SCHEMA)
+    p.add_argument('--client', default=None, help='lceda-pro 可执行文件（EDA 相关 op 必填）')
+    p.add_argument('--bridge', default=None, help='easyeda-eprj3 的 eda.js（预留，供将来 op 使用）')
+    p.add_argument('--node', default=None, help='node 可执行文件（预留，供将来 op 使用）')
     args = p.parse_args(argv)
 
     # 拒绝任何形式的跳过参数（防未来误加）
@@ -126,12 +362,14 @@ def main(argv=None) -> int:
 
     project_dir = os.path.abspath(args.project)
     snapshot_dir = os.path.abspath(args.snapshot)
+    ctx = Ctx(project_dir, args.actor, args.client, args.bridge, args.node)
     snapshot(project_dir, snapshot_dir)
 
     done = []
     try:
+        # 严格按 diff 给定顺序执行：不排序、不去重（顺序由 plan 决定）
         for change in diff['changes']:
-            done.append(ALLOWED_OPS[change['op']](project_dir, change))
+            done.append({'op': change['op'], 'result': ALLOWED_OPS[change['op']](ctx, change)})
     except Exception as exc:  # noqa: BLE001
         rollback(project_dir, snapshot_dir)
         state.main(['append', '--log', args.log, '--schema', args.schema,

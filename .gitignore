@@ -6,6 +6,9 @@ logs/
 dsh-*-tmp/
 **/dsh-*-tmp/
 
+# ---- apply.py 运行期临时目录（放临时 JS，用后即删）----
+_review_tmp/
+
 # ---- 备份目录（ACL / 快照等）----
 *-backup*/
 acl-backup-*/
