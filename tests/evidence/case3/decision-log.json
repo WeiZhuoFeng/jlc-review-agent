@@ -53,6 +53,40 @@
       "note": "方案含 2 条变更，等待工程师批准",
       "diffHash": "sha256:7264ab08a17f56963f4168e4812a39b98f1ab5f5eb944e053a9569385089e7f4",
       "entryHash": "3d9ec1924b0d00103fae4d04c14e759f15e3af6de3097452e977af8c85ca87f3"
+    },
+    {
+      "seq": 4,
+      "id": "e004",
+      "ts": "2026-12-09T22:06:53+08:00",
+      "state": "apply",
+      "fromState": "await_confirm",
+      "actor": "human:weizhuo",
+      "target": {
+        "kind": "project",
+        "ref": "case3"
+      },
+      "evidence": [],
+      "prevHash": "3d9ec1924b0d00103fae4d04c14e759f15e3af6de3097452e977af8c85ca87f3",
+      "diffHash": "sha256:7264ab08a17f56963f4168e4812a39b98f1ab5f5eb944e053a9569385089e7f4",
+      "approvedBy": "human:weizhuo",
+      "approvalSource": "human-cli",
+      "entryHash": "dc5dc212c54d3b67bec246c1a6ec374ae7a479e5e25c964da3f3171ca5802653"
+    },
+    {
+      "seq": 5,
+      "id": "e005",
+      "ts": "2026-12-09T22:08:48+08:00",
+      "state": "inspect",
+      "fromState": "verify",
+      "actor": "agent:case3",
+      "target": {
+        "kind": "project",
+        "ref": "case3.eprj3"
+      },
+      "evidence": [],
+      "prevHash": "dc5dc212c54d3b67bec246c1a6ec374ae7a479e5e25c964da3f3171ca5802653",
+      "note": "客户端 DRC 未通过，回到 inspect 迭代",
+      "entryHash": "b8ba4d9e2325512357c63b947a34a04b920291df86d713759a1dda63596614c0"
     }
   ]
 }

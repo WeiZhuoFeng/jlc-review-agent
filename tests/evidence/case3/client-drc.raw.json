@@ -1,10 +1,4 @@
 {
-  "ok": true,
-  "value": {
-    "passed": false,
-    "categoryCount": 1,
-    "categories": [
-      "Netlist Error (1)"
-    ]
-  }
+  "pcbUuid": "d4b7e443244fe0e3",
+  "passed": false
 }
