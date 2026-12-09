@@ -34,6 +34,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import state  # noqa: E402
@@ -166,8 +167,16 @@ const out = {};
 const DESIGNATOR = %s;
 const PIN_NUMBER = %s;
 await eda.dmt_Project.waitForReady(undefined, 60000);
-const proj = await eda.dmt_Project.getCurrentProjectInfo();
-if (!proj) throw new Error('PROJECT_NOT_READY');
+
+// 实测：waitForReady 返回 true 后 getCurrentProjectInfo() 仍可能为 null，必须轮询。
+// 判据用 uuid（实测字段名；返回对象没有 uid）
+let proj = null;
+for (let i = 0; i < 120; i++) {
+  proj = await eda.dmt_Project.getCurrentProjectInfo();
+  if (proj && proj.uuid) break;
+  await new Promise(function (r) { setTimeout(r, 500); });
+}
+if (!proj || !proj.uuid) throw new Error('PROJECT_NOT_READY_AFTER_POLL');
 
 // 实测：waitForReady 返回 true 后工程树仍可能为空，必须轮询
 let schs = [], pages = [];
@@ -234,8 +243,16 @@ return {
 def _op_import_changes(ctx, change: dict) -> dict:
     js = """
 await eda.dmt_Project.waitForReady(undefined, 60000);
-const proj = await eda.dmt_Project.getCurrentProjectInfo();
-if (!proj) throw new Error('PROJECT_NOT_READY');
+
+// 实测：waitForReady 返回 true 后 getCurrentProjectInfo() 仍可能为 null，必须轮询。
+// 判据用 uuid（实测字段名；返回对象没有 uid）
+let proj = null;
+for (let i = 0; i < 120; i++) {
+  proj = await eda.dmt_Project.getCurrentProjectInfo();
+  if (proj && proj.uuid) break;
+  await new Promise(function (r) { setTimeout(r, 500); });
+}
+if (!proj || !proj.uuid) throw new Error('PROJECT_NOT_READY_AFTER_POLL');
 
 // 实测：waitForReady 返回 true 后 getAllPcbsInfo() 仍可能为空，必须轮询
 let pcbs = [];
@@ -371,8 +388,14 @@ def main(argv=None) -> int:
     done = []
     try:
         # 严格按 diff 给定顺序执行：不排序、不去重（顺序由 plan 决定）
+        # 逐 op 计时并随结果打印，便于定位是哪一个 op 卡住
         for change in diff['changes']:
-            done.append({'op': change['op'], 'result': ALLOWED_OPS[change['op']](ctx, change)})
+            t0 = time.monotonic()
+            res = ALLOWED_OPS[change['op']](ctx, change)
+            elapsed = round(time.monotonic() - t0, 1)
+            done.append({'op': change['op'], 'elapsedSec': elapsed, 'result': res})
+            print(json.dumps({'op': change['op'], 'elapsedSec': elapsed, 'ok': True},
+                             ensure_ascii=False), flush=True)
     except Exception as exc:  # noqa: BLE001
         rollback(project_dir, snapshot_dir)
         state.main(['append', '--log', args.log, '--schema', args.schema,

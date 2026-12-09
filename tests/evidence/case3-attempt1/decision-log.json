@@ -1,0 +1,92 @@
+{
+  "schemaVersion": "1.0.0",
+  "project": {
+    "path": "jlc-practice_tmpcases/case3.eprj3",
+    "name": "case3"
+  },
+  "entries": [
+    {
+      "seq": 1,
+      "id": "e001",
+      "ts": "2026-12-09T21:40:55+08:00",
+      "state": "inspect",
+      "fromState": null,
+      "actor": "agent:case3",
+      "target": {
+        "kind": "project",
+        "ref": "case3.eprj3"
+      },
+      "evidence": [],
+      "prevHash": null,
+      "entryHash": "472c8ca334c8421567cd0b324e839577d1a3934bda8d37f774704662efa7584c"
+    },
+    {
+      "seq": 2,
+      "id": "e002",
+      "ts": "2026-12-09T21:40:55+08:00",
+      "state": "plan",
+      "fromState": "inspect",
+      "actor": "agent:case3",
+      "target": {
+        "kind": "project",
+        "ref": "case3.eprj3"
+      },
+      "evidence": [],
+      "prevHash": "472c8ca334c8421567cd0b324e839577d1a3934bda8d37f774704662efa7584c",
+      "note": "生成方案：2 条变更",
+      "diffHash": "sha256:7264ab08a17f56963f4168e4812a39b98f1ab5f5eb944e053a9569385089e7f4",
+      "entryHash": "6b234e98ffea16f652df0dfd9175fe4bb3c3278a061cca0f2b4dc8ed9c88f3d0"
+    },
+    {
+      "seq": 3,
+      "id": "e003",
+      "ts": "2026-12-09T21:40:55+08:00",
+      "state": "await_confirm",
+      "fromState": "plan",
+      "actor": "agent:case3",
+      "target": {
+        "kind": "project",
+        "ref": "case3.eprj3"
+      },
+      "evidence": [],
+      "prevHash": "6b234e98ffea16f652df0dfd9175fe4bb3c3278a061cca0f2b4dc8ed9c88f3d0",
+      "note": "方案含 2 条变更，等待工程师批准",
+      "diffHash": "sha256:7264ab08a17f56963f4168e4812a39b98f1ab5f5eb944e053a9569385089e7f4",
+      "entryHash": "2872056b31092a1109ebefd25584cd954f38af5eb710af8e3d59db727d4cc770"
+    },
+    {
+      "seq": 4,
+      "id": "e004",
+      "ts": "2026-12-09T21:46:09+08:00",
+      "state": "apply",
+      "fromState": "await_confirm",
+      "actor": "human:weizhuo",
+      "target": {
+        "kind": "project",
+        "ref": "case3"
+      },
+      "evidence": [],
+      "prevHash": "2872056b31092a1109ebefd25584cd954f38af5eb710af8e3d59db727d4cc770",
+      "diffHash": "sha256:7264ab08a17f56963f4168e4812a39b98f1ab5f5eb944e053a9569385089e7f4",
+      "approvedBy": "human:weizhuo",
+      "approvalSource": "human-cli",
+      "entryHash": "c19805b5e674e96355ed28da3e906db47185532ee5551e4b35d4d67377cc9c69"
+    },
+    {
+      "seq": 5,
+      "id": "e005",
+      "ts": "2026-12-09T21:51:19+08:00",
+      "state": "aborted",
+      "fromState": "apply",
+      "actor": "agent:case3",
+      "target": {
+        "kind": "project",
+        "ref": "case3.eprj3"
+      },
+      "evidence": [],
+      "prevHash": "c19805b5e674e96355ed28da3e906db47185532ee5551e4b35d4d67377cc9c69",
+      "note": "写入失败并已回滚：invoke 失败：[REQUEST_TIMEOUT] invoke timed out after 299750ms (budget 300000ms; gave up waiting; the code may still be running in the render, and its result will be discarded)",
+      "entryHash": "4d202d9fbb5f5e4f16a7061ed0ffeff8e488de0b803329537fef7a4329ea5ecd"
+    }
+  ]
+}

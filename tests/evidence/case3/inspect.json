@@ -1,28 +1,28 @@
 {
   "stage": "inspect",
-  "ts": "2026-12-08T23:29:24+08:00",
-  "project": "D:/soft/workbody/spaces/2026_12_08_20-23-28/jlc-practice_tmpcases/case3",
+  "ts": "2026-12-09T22:01:19+08:00",
+  "project": "D:/soft/workbody/spaces/2026_12_08_20-23-28/jlc-practice_tmpcases/case3.eprj3",
   "precheck": {
     "eprj3_index": {
       "ok": true,
-      "detail": "D:/soft/workbody/spaces/2026_12_08_20-23-28/jlc-practice_tmpcases/case3/li-ion-555-breathing.eprj3",
+      "detail": "D:/soft/workbody/spaces/2026_12_08_20-23-28/jlc-practice_tmpcases/case3.eprj3/li-ion-555-breathing.eprj3",
       "candidates": [
-        "D:/soft/workbody/spaces/2026_12_08_20-23-28/jlc-practice_tmpcases/case3/li-ion-555-breathing.eprj3"
+        "D:/soft/workbody/spaces/2026_12_08_20-23-28/jlc-practice_tmpcases/case3.eprj3/li-ion-555-breathing.eprj3"
       ]
     },
     "documents": {
       "ok": true,
       "schematic": [
-        "D:/soft/workbody/spaces/2026_12_08_20-23-28/jlc-practice_tmpcases/case3/sch/Schematic1/P1.esch2"
+        "D:/soft/workbody/spaces/2026_12_08_20-23-28/jlc-practice_tmpcases/case3.eprj3/sch/Schematic1/P1.esch2"
       ],
       "pcb": [
-        "D:/soft/workbody/spaces/2026_12_08_20-23-28/jlc-practice_tmpcases/case3/pcb/PCB1.epcb2"
+        "D:/soft/workbody/spaces/2026_12_08_20-23-28/jlc-practice_tmpcases/case3.eprj3/pcb/PCB1.epcb2"
       ]
     },
     "doctor": {
       "ok": true,
       "endpoint": "JLCEDAPro01b8123f",
-      "bridgeVersion": "4.1.126.e878aa07",
+      "bridgeVersion": "4.1.128.eafc08c8",
       "versionMatch": true
     }
   },

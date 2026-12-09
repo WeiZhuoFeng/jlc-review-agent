@@ -1,92 +1,58 @@
 {
   "schemaVersion": "1.0.0",
   "project": {
-    "path": "jlc-practice_tmpcases/case3",
+    "path": "jlc-practice_tmpcases/case3.eprj3",
     "name": "case3"
   },
   "entries": [
     {
       "seq": 1,
       "id": "e001",
-      "ts": "2026-12-08T23:30:08+08:00",
+      "ts": "2026-12-09T22:01:54+08:00",
       "state": "inspect",
       "fromState": null,
       "actor": "agent:case3",
       "target": {
         "kind": "project",
-        "ref": "case3"
+        "ref": "case3.eprj3"
       },
       "evidence": [],
       "prevHash": null,
-      "entryHash": "9f5123d613cf7b55c83b411794de4f63b69e734806c841653bbad3c5c4c23b66"
+      "entryHash": "2e1e1c8ba6f920e21f376218c070968d4387deaa19ef8370fbad9539a899d05d"
     },
     {
       "seq": 2,
       "id": "e002",
-      "ts": "2026-12-08T23:30:08+08:00",
+      "ts": "2026-12-09T22:01:54+08:00",
       "state": "plan",
       "fromState": "inspect",
       "actor": "agent:case3",
       "target": {
         "kind": "project",
-        "ref": "case3"
+        "ref": "case3.eprj3"
       },
       "evidence": [],
-      "prevHash": "9f5123d613cf7b55c83b411794de4f63b69e734806c841653bbad3c5c4c23b66",
-      "note": "生成方案：1 条变更",
-      "diffHash": "sha256:7751fe0af35b73deeb358afa3c225c9da284e6b664bef27beb5ea4fdfe1ffe46",
-      "entryHash": "ae4be5f1d2756866b8c926c2d4dc6f97253f4aba8f47009cdf72bba3289c2d8b"
+      "prevHash": "2e1e1c8ba6f920e21f376218c070968d4387deaa19ef8370fbad9539a899d05d",
+      "note": "生成方案：2 条变更",
+      "diffHash": "sha256:7264ab08a17f56963f4168e4812a39b98f1ab5f5eb944e053a9569385089e7f4",
+      "entryHash": "58e7a051c96e6f7d942d953018e010186a8f6d2c73ccc2836a52e31d2250d4f8"
     },
     {
       "seq": 3,
       "id": "e003",
-      "ts": "2026-12-08T23:30:09+08:00",
+      "ts": "2026-12-09T22:01:54+08:00",
       "state": "await_confirm",
       "fromState": "plan",
       "actor": "agent:case3",
       "target": {
         "kind": "project",
-        "ref": "case3"
+        "ref": "case3.eprj3"
       },
       "evidence": [],
-      "prevHash": "ae4be5f1d2756866b8c926c2d4dc6f97253f4aba8f47009cdf72bba3289c2d8b",
-      "note": "方案含 1 条变更，等待工程师批准",
-      "diffHash": "sha256:7751fe0af35b73deeb358afa3c225c9da284e6b664bef27beb5ea4fdfe1ffe46",
-      "entryHash": "5d95ed961173da82723c34e7c03adc9fb834835f7153ecd852870bf0cbea58f6"
-    },
-    {
-      "seq": 4,
-      "id": "e004",
-      "ts": "2026-12-08T23:30:09+08:00",
-      "state": "apply",
-      "fromState": "await_confirm",
-      "actor": "human:reviewer",
-      "target": {
-        "kind": "pin",
-        "ref": "U1.6"
-      },
-      "evidence": [],
-      "prevHash": "5d95ed961173da82723c34e7c03adc9fb834835f7153ecd852870bf0cbea58f6",
-      "diffHash": "sha256:7751fe0af35b73deeb358afa3c225c9da284e6b664bef27beb5ea4fdfe1ffe46",
-      "approvedBy": "human:reviewer",
-      "approvalSource": "human-cli",
-      "entryHash": "366033e08d2680a7f385ede7d643f28e7ab36a8c770927579345bbe5dd3a3d3a"
-    },
-    {
-      "seq": 5,
-      "id": "e005",
-      "ts": "2026-12-08T23:30:09+08:00",
-      "state": "aborted",
-      "fromState": "apply",
-      "actor": "agent:case3",
-      "target": {
-        "kind": "project",
-        "ref": "case3"
-      },
-      "evidence": [],
-      "prevHash": "366033e08d2680a7f385ede7d643f28e7ab36a8c770927579345bbe5dd3a3d3a",
-      "note": "写入失败并已回滚：sch.setNoConnect 需要 EDA 客户端桥（Source API），骨架阶段未实现；拒绝假装成功",
-      "entryHash": "73debc5c3e3fda3173b4e008ef533e11d8153e279335476013bc25c0412b943e"
+      "prevHash": "58e7a051c96e6f7d942d953018e010186a8f6d2c73ccc2836a52e31d2250d4f8",
+      "note": "方案含 2 条变更，等待工程师批准",
+      "diffHash": "sha256:7264ab08a17f56963f4168e4812a39b98f1ab5f5eb944e053a9569385089e7f4",
+      "entryHash": "3d9ec1924b0d00103fae4d04c14e759f15e3af6de3097452e977af8c85ca87f3"
     }
   ]
 }

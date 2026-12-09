@@ -1,0 +1,51 @@
+{
+  "stage": "inspect",
+  "ts": "2026-12-09T21:40:10+08:00",
+  "project": "D:/soft/workbody/spaces/2026_12_08_20-23-28/jlc-practice_tmpcases/case3.eprj3",
+  "precheck": {
+    "eprj3_index": {
+      "ok": true,
+      "detail": "D:/soft/workbody/spaces/2026_12_08_20-23-28/jlc-practice_tmpcases/case3.eprj3/li-ion-555-breathing.eprj3",
+      "candidates": [
+        "D:/soft/workbody/spaces/2026_12_08_20-23-28/jlc-practice_tmpcases/case3.eprj3/li-ion-555-breathing.eprj3"
+      ]
+    },
+    "documents": {
+      "ok": true,
+      "schematic": [
+        "D:/soft/workbody/spaces/2026_12_08_20-23-28/jlc-practice_tmpcases/case3.eprj3/sch/Schematic1/P1.esch2"
+      ],
+      "pcb": [
+        "D:/soft/workbody/spaces/2026_12_08_20-23-28/jlc-practice_tmpcases/case3.eprj3/pcb/PCB1.epcb2"
+      ]
+    },
+    "doctor": {
+      "ok": true,
+      "endpoint": "JLCEDAPro01b8123f",
+      "bridgeVersion": "4.1.128.eafc08c8",
+      "versionMatch": true
+    }
+  },
+  "precheckFailed": [],
+  "clientDrc": {
+    "status": "determinate",
+    "passed": false,
+    "categoryCount": 1,
+    "categories": [
+      "Netlist Error (1)"
+    ],
+    "raw": "tests/evidence/case3/client-drc.raw.json",
+    "evidenceSha256": "b54dceb716a55d8e4201e63cac7ff51d724950f458683b844d8b144085a868fd"
+  },
+  "localDrc": {
+    "status": "collected",
+    "raw": "tests/evidence/case3/local-drc.txt",
+    "decision": "advisory",
+    "note": "本地为 AABB 近似，数字随规则变化，不得作为判定依据"
+  },
+  "deliverables": {
+    "checked": true,
+    "findings": []
+  },
+  "status": "fail"
+}

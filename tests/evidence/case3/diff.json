@@ -1,9 +1,9 @@
 {
   "stage": "plan",
-  "ts": "2026-12-08T23:30:08+08:00",
-  "project": "D:/soft/workbody/spaces/2026_12_08_20-23-28/jlc-practice_tmpcases/case3",
+  "ts": "2026-12-09T22:01:54+08:00",
+  "project": "D:/soft/workbody/spaces/2026_12_08_20-23-28/jlc-practice_tmpcases/case3.eprj3",
   "basedOn": "inspect.json",
-  "diffHash": "sha256:7751fe0af35b73deeb358afa3c225c9da284e6b664bef27beb5ea4fdfe1ffe46",
+  "diffHash": "sha256:7264ab08a17f56963f4168e4812a39b98f1ab5f5eb944e053a9569385089e7f4",
   "changes": [
     {
       "op": "sch.setNoConnect",
@@ -11,12 +11,17 @@
         "kind": "pin",
         "ref": "U1.6"
       },
-      "params": {
-        "schematicName": "Schematic1",
-        "pageName": "P1",
-        "pinNumber": "6"
+      "params": {},
+      "rationale": "STDBY 开漏状态输出，有意不接，显式 NC"
+    },
+    {
+      "op": "pcb.importChanges",
+      "target": {
+        "kind": "project",
+        "ref": "case3"
       },
-      "rationale": "STDBY 为开漏状态输出，有意不接，需显式 NC 标记以消除客户端 Netlist Error"
+      "params": {},
+      "rationale": "把原理图变更同步到 PCB，消除 Import Changes 网表不一致"
     }
   ]
 }
