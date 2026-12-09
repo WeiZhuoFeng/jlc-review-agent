@@ -93,7 +93,23 @@ description: >-
 - 外部依赖仅三项：`lceda-pro` CLI、Node、Python（标准库）。
 - 输出格式为纯文本 / JSON / Markdown，不依赖宿主的富媒体能力。
 
-## 8. 参考
+## 8. 证据归档纪律（必须遵守）
+
+每次重跑失败后保留现场时：
+
+- 目录名必须是**唯一**的：`tests/evidence/<case>-attempt<N>-<原因>/`，例如
+  `case3-attempt3-cli-timeout`。原因用短横线英文短语，不要用 `attempt3` 这种无法区分的名字。
+- **禁止先 `Remove-Item` 再复制**。那会静默覆盖已有的归档。目标目录已存在时，
+  换一个新名字，绝不覆盖。
+- 每个归档目录里放一份 `README.txt`，写清：这次是什么失败、证据来自哪一版代码、
+  有没有被覆盖过。
+- 归档只搬**现场证据**（inspect/diff/decision-log/DRC 原始输出），不搬 `_review_tmp/`、
+  快照目录、临时副本。
+
+> 背景：2026-12-09 归档时用"先删再复制"，误删了第三轮的 5 个证据文件，已不可恢复。
+> 这类损失无法用代码补回，只能靠纪律避免。
+
+## 9. 参考
 
 - API 名称与参数：`skills/review/reference/api-names.md`（唯一事实来源）
 - 审批记录结构：`.review/decision-log.schema.json`
