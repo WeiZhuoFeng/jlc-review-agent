@@ -53,6 +53,40 @@
       "note": "方案含 2 条变更，等待工程师批准",
       "diffHash": "sha256:7264ab08a17f56963f4168e4812a39b98f1ab5f5eb944e053a9569385089e7f4",
       "entryHash": "9ca42badabfad2726ed05a6c00a8b5d9d55e6d3a63b9e343a6b4b193879771c0"
+    },
+    {
+      "seq": 4,
+      "id": "e004",
+      "ts": "2026-12-09T23:09:20+08:00",
+      "state": "apply",
+      "fromState": "await_confirm",
+      "actor": "human:weizhuo",
+      "target": {
+        "kind": "project",
+        "ref": "case3"
+      },
+      "evidence": [],
+      "prevHash": "9ca42badabfad2726ed05a6c00a8b5d9d55e6d3a63b9e343a6b4b193879771c0",
+      "diffHash": "sha256:7264ab08a17f56963f4168e4812a39b98f1ab5f5eb944e053a9569385089e7f4",
+      "approvedBy": "human:weizhuo",
+      "approvalSource": "human-cli",
+      "entryHash": "3a4a2af6bf5afd3f20fed938d7562dab13e66e8444da87ed4d9c03c09653581f"
+    },
+    {
+      "seq": 5,
+      "id": "e005",
+      "ts": "2026-12-09T23:10:07+08:00",
+      "state": "aborted",
+      "fromState": "apply",
+      "actor": "agent:case3",
+      "target": {
+        "kind": "project",
+        "ref": "case3.eprj3"
+      },
+      "evidence": [],
+      "prevHash": "3a4a2af6bf5afd3f20fed938d7562dab13e66e8444da87ed4d9c03c09653581f",
+      "note": "写入失败并已回滚：NO_DISK_CHANGE：15s 内目标文件未变化（size=243892 sha256=d096c5e79bb4）",
+      "entryHash": "04a585fabad3a9bdb66188c4faddbcf5293360a984736d3c2634fdc51abb5d1b"
     }
   ]
 }
