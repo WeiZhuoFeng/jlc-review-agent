@@ -28,6 +28,7 @@ EDA 相关 op 的执行方式：
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import shutil
@@ -88,8 +89,54 @@ def _run_cli(cmd, timeout, what):
     return env.get('value')
 
 
-def _run_in_eda_session(ctx, js_body: str) -> dict:
-    """开一次无头会话执行 js_body，无论成败都关会话并删除临时脚本。"""
+def _sha256_file(path: str) -> str:
+    h = hashlib.sha256()
+    with open(path, 'rb') as f:
+        for chunk in iter(lambda: f.read(1 << 20), b''):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _file_state(path: str):
+    if not path or not os.path.isfile(path):
+        return None
+    st = os.stat(path)
+    return {'size': st.st_size, 'mtime_ns': st.st_mtime_ns, 'sha256': _sha256_file(path)}
+
+
+def _find_first(project_dir: str, subdir: str, suffix: str):
+    root = os.path.join(project_dir, subdir)
+    for dirpath, _dirnames, filenames in os.walk(root):
+        for name in sorted(filenames):
+            if name.endswith(suffix):
+                return os.path.join(dirpath, name)
+    return None
+
+
+def _wait_disk_change(path: str, before: dict, tries: int = 30, interval: float = 0.5) -> dict:
+    """轮询磁盘，直到文件确实变化（size 或 sha256）。
+
+    (c) 落盘校验：API 返回 true 不代表已写盘——本轮 importChanges 报 true 但 PCB 一字节未变。
+    因此必须在关会话前确认目标文件真的变了；读不到变化一律判失败，不靠堆等待时间蒙。
+    """
+    last = None
+    for _ in range(tries):
+        cur = _file_state(path)
+        if cur and (cur['size'] != before['size'] or cur['sha256'] != before['sha256']):
+            return cur
+        last = cur
+        time.sleep(interval)
+    raise RuntimeError('NO_DISK_CHANGE：%ds 内目标文件未变化（size=%s sha256=%s）'
+                       % (int(tries * interval),
+                          (last or {}).get('size'), (last or {}).get('sha256', '')[:12]))
+
+
+def _run_in_eda_session(ctx, js_body: str, watch=None) -> dict:
+    """开一次无头会话执行 js_body；确认落盘后再关会话，无论成败都删临时脚本。
+
+    watch: [(path, before_state)] —— 有关联文件时，invoke 返回后先在 Python 侧轮询磁盘变化，
+    确认真的写盘再 close；不变化则抛错（由调用方回滚）。
+    """
     client = ctx.require_client()
 
     # 实测：open --path 只接受 .eprj/.eprj2/.eprj3 结尾的路径
@@ -114,14 +161,20 @@ def _run_in_eda_session(ctx, js_body: str) -> dict:
 
         # --timeout 是 CLI 内部预算（默认 60000ms，实测做一轮 open+DRC 不够）；
         # 与 _run_cli 的 subprocess 超时是两层，需分开设
-        return _run_cli(
+        value = _run_cli(
             [client, 'invoke', '--session', session_id,
              '--code-file', js_path.replace('\\', '/'), '--timeout', '300000'],
             600, 'invoke')
+
+        # (c) 落盘确认：不认 API 返回值，只认磁盘实际变化
+        for path, before in (watch or []):
+            _wait_disk_change(path, before)
+        return value
     finally:
         if session_id:
             try:
-                subprocess.run([client, 'session', 'close', '--session', session_id, '--destroy'],
+                # (b) 不带 --destroy：让客户端走正常关闭/保存流程，避免丢弃未落盘的改动
+                subprocess.run([client, 'session', 'close', '--session', session_id],
                                capture_output=True, text=True, encoding='utf-8',
                                errors='replace', timeout=120)
             except Exception:  # noqa: BLE001
@@ -219,7 +272,12 @@ return {
 };
 """ % (json.dumps(designator), json.dumps(str(pin_number)))
 
-    value = _run_in_eda_session(ctx, js)
+    sch_path = _find_first(ctx.project_dir, 'sch', '.esch2')
+    if not sch_path:
+        raise RuntimeError('找不到原理图源文件（sch/**/*.esch2）')
+    before = _file_state(sch_path)
+
+    value = _run_in_eda_session(ctx, js, watch=[(sch_path, before)])
     if not value or value.get('noConnect') is not True:
         raise RuntimeError('setNoConnect 未返回成功标记：%r' % (value,))
     consistent = value.get('consistent') or {}
@@ -228,12 +286,24 @@ return {
         raise RuntimeError('waitForAllDocsConsistent 未通过：%r' % (consistent,))
     if not persist.get('ok'):
         raise RuntimeError('waitForPersistReady 未通过：%r' % (persist,))
+
+    # 判据升级：不认 API 返回值，只认磁盘实际变化
+    after = _file_state(sch_path)
+    if not after or after['sha256'] == before['sha256']:
+        raise RuntimeError('setNoConnect 未落盘：原理图 SHA-256 未变（%s）'
+                           % (before or {}).get('sha256', '')[:12])
+    with open(sch_path, encoding='utf-8', errors='replace') as f:
+        if 'NO_CONNECT' not in f.read():
+            raise RuntimeError('setNoConnect 未落盘：原理图未出现 NO_CONNECT 记录')
+
     return {
         'designator': value.get('designator'),
         'pinNumber': value.get('pinNumber'),
         'primitiveId': value.get('primitiveId'),
         'pinId': value.get('pinId'),
         'noConnect': True,
+        'diskChanged': {'beforeSha': before['sha256'][:12], 'afterSha': after['sha256'][:12],
+                        'size': after['size']},
     }
 
 
@@ -276,7 +346,12 @@ const persist = await eda.sch_SourceDocument.waitForPersistReady({ projectId: pr
 return { pcbUuid: pcbs[0].uuid, imported: imported, consistent: consistent, persist: persist };
 """
 
-    value = _run_in_eda_session(ctx, js)
+    pcb_path = _find_first(ctx.project_dir, 'pcb', '.epcb2')
+    if not pcb_path:
+        raise RuntimeError('找不到 PCB 源文件（pcb/**/*.epcb2）')
+    before = _file_state(pcb_path)
+
+    value = _run_in_eda_session(ctx, js, watch=[(pcb_path, before)])
     if not value or value.get('imported') is not True:
         raise RuntimeError('importChanges 未返回 true：%r' % (value,))
     consistent = value.get('consistent') or {}
@@ -285,7 +360,23 @@ return { pcbUuid: pcbs[0].uuid, imported: imported, consistent: consistent, pers
         raise RuntimeError('waitForAllDocsConsistent 未通过：%r' % (consistent,))
     if not persist.get('ok'):
         raise RuntimeError('waitForPersistReady 未通过：%r' % (persist,))
-    return {'pcbUuid': value.get('pcbUuid'), 'imported': True}
+
+    # 判据升级：不认 API 返回值，只认磁盘实际变化。
+    # 实测反例：importChanges 返回 true 但 PCB 一字节未变（sha256 与快照相同）。
+    after = _file_state(pcb_path)
+    if not after:
+        raise RuntimeError('importChanges 后找不到 PCB 源文件')
+    if after['sha256'] == before['sha256']:
+        raise RuntimeError('importChanges 未落盘：PCB SHA-256 与改前相同（%s）——'
+                           'API 返回 true 不等于已写盘' % before['sha256'][:12])
+    if after['size'] <= before['size']:
+        raise RuntimeError('importChanges 未落盘：PCB size 未增长（%d → %d）'
+                           % (before['size'], after['size']))
+
+    return {'pcbUuid': value.get('pcbUuid'), 'imported': True,
+            'diskChanged': {'beforeSha': before['sha256'][:12],
+                            'afterSha': after['sha256'][:12],
+                            'sizeDelta': after['size'] - before['size']}}
 
 
 # --------------------------------------------------------------------------

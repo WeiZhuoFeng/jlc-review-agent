@@ -95,8 +95,13 @@ def main(argv=None) -> int:
         with open(args.proposal, encoding='utf-8') as f:
             proposal = json.load(f)
 
-    if inspect.get('status') == 'blocked':
+    status = inspect.get('status')
+    if status == 'blocked':
         raise SystemExit('inspect 被前置自检阻断，不能进入 plan')
+    if status == 'indeterminate':
+        # 基于不可信基线出方案本身就是缺陷：虽然 apply 仍会拦，但不该让它走这么远
+        raise SystemExit('inspect 结果为 indeterminate（客户端 DRC 不可判定）：'
+                         '不得基于不可信基线出方案；请先让客户端 DRC 得到确定结果')
 
     changes = build_changes(inspect, proposal)
     if not changes:

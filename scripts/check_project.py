@@ -23,6 +23,9 @@ import subprocess
 import sys
 from datetime import datetime
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import eda_cli  # noqa: E402  CLI 通道采集（与 verify 同一套，避免循环导入）
+
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
@@ -246,8 +249,13 @@ def main(argv=None) -> int:
         _emit(result, out_dir, args.json)
         return 2
 
-    result['clientDrc'] = collect_client_drc(project, args.bridge, out_dir,
-                                             resolve_node(args.node))
+    # 客户端 DRC：有 --client 走 lceda-pro CLI（与 verify/apply 同一条稳定通道），
+    # 否则降级 eda.js（实测 eda.js 在 4.1.128 下会 300s 超时并残留会话）
+    if args.client:
+        result['clientDrc'] = eda_cli.collect_client_drc_cli(project, args.client, out_dir)
+    else:
+        result['clientDrc'] = collect_client_drc(project, args.bridge, out_dir,
+                                                 resolve_node(args.node))
     result['localDrc'] = collect_local_drc(project, args.bridge, out_dir,
                                            resolve_node(args.node), args.design)
     result['deliverables'] = collect_deliverables(project)
