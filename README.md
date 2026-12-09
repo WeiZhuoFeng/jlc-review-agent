@@ -79,7 +79,7 @@ lceda-pro mode query    # 记录运行模式（ONLINE / HALF_OFFLINE / OFFLINE�
 | Node.js / Python | Node ≥ 18，Python 3 标准库 | 跑官方 bridge 与本仓库脚本 |
 | 官方 Skill | `easyeda-cli` + `easyeda-eprj3`（见[依赖](#依赖的官方-skill-与许可)） | CLI 驱动与 `.eprj3` 构造/检查 |
 
-仓库已随附示例工程 `examples/li-ion-555-breathing.eprj3` 与 `examples/design.json`，clone 后即可用，无需自己造工程。
+仓库已随附示例工程 `examples/li-ion-555-breathing.eprj3` 与 `examples/design.json`，clone 后即可用，**无需自己画板或造工程**。该示例故意保留 1 类网表错误（Netlist Error），正好作为「检查发现问题 → 人批准 → 改版落盘 → 复验归零」的标准测试靶子；三个案例全部基于它，评审可完全复现。
 
 ### 路径 A：对话式（主用法）
 
