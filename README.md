@@ -141,7 +141,7 @@ node scripts/eda.js run --dir <project>.eprj3 --file export.js --pcb --save
 |---|---|---|---|---|
 | 1 | 检查能力与防误报 | U1.6 无 NC 标记；TLC555 不误报；扩展名已修正 | 客户端 `passed:false` / 1 类 Netlist Error；`findings:[]`；只读不改工程 | [case1.md](tests/case1.md) |
 | 2 | DRC 判定口径 | 只认客户端，本地 33 处仅 advisory | 客户端 1 类 Netlist Error / 0 间距违规；本地 33 处不参与判定 | [case2.md](tests/case2.md) |
-| 3 | 审批门禁 | 没批准不许动工程 | 未批准零改动、无后门、`diffHash` 校验；当前写入未接 EDA → 回滚 `aborted` | [case3.md](tests/case3.md) |
+| 3 | 审批门禁 + 真实改工程 | 没批准不许动工程；批准后白名单写入并复验 | 未批准零改动、无后门、`diffHash` 校验；批准后 `apply` 真实落盘（PCB 243,892→253,483），`verify` 得 `passed:true` 且重开不回退 | [case3.md](tests/case3.md) |
 
 > 无 bridge 时输出 `indeterminate` 是**正确行为**，不算案例失败——确定性判定要求 `lceda-pro doctor` 三项均正常。
 
@@ -239,7 +239,7 @@ tests/
 ├── case1.md ~ case3.md       # 三个可运行案例
 ├── schema_checks.py          # 审批链 schema 结构断言
 ├── state_checks.py           # 状态机 12 个正反用例
-└── evidence/                 # 运行证据（不提交二进制）
+└── evidence/                 # 运行证据（含成功链与各轮失败归档，JSON 文本）
 ```
 
 ### 工作流
