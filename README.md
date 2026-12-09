@@ -41,30 +41,68 @@
 | 改版建议 | 针对发现的问题生成结构化 diff，逐条说明依据与影响面 |
 | 变更复验 | 审批通过并写入后，重跑网表比对与 DRC，输出前后对照 |
 
-## 安装步骤
+## 安装步骤（别人照着做即可）
+
+本作品不是装进嘉立创的插件，而是跑在 DSH / WorkBuddy 里的**工作流 Skill** + 一组脚本。完整配置分三层：① 装依赖与官方 Skill → ② 接入本作品的审查 Skill → ③ 发起第一次检查。**三层缺一不可**——只做第 ① 层（clone + doctor）是配不好这个 Skill 的。
 
 前置条件：
 
-| 依赖 | 要求 |
-|---|---|
-| 嘉立创 EDA 专业版桌面客户端 | **≥ 4.1.70**（CLI 门槛）；Source API 需 ≥ 4.1.83；Not-Connect 标记需 ≥ 4.1.116 |
-| Node.js | ≥ 18（用于运行官方 `easyeda-eprj3` 脚本） |
-| DSH | DeepSeek Harness，用于承载 Agent 与工具调用 |
-| 操作系统 | Windows / macOS / Linux（本文以 Windows 为例） |
+| 依赖 | 要求 | 用途 |
+|---|---|---|
+| 嘉立创 EDA 专业版桌面客户端 | **≥ 4.1.70**（CLI 门槛）；Source API ≥ 4.1.83；Not-Connect 标记 ≥ 4.1.116（建议装最新稳定版） | 唯一能读写 `.eprj3` 的通道，提供 `lceda-pro` CLI |
+| Node.js | ≥ 18 | 运行官方 `easyeda-eprj3` 脚本 |
+| Python | 3 标准库 | 运行本仓库脚本 |
+| DSH 或 WorkBuddy | 任一宿主 | 承载审查 Skill、跑对话 |
+| 操作系统 | Windows / macOS / Linux（下文以 Windows 为例） | — |
+
+### 第一层：依赖与官方 Skill
 
 ```bash
 # 1. 克隆仓库
 git clone https://github.com/WeiZhuoFeng/jlc-review-agent.git
 cd jlc-review-agent
 
-# 2. 放置官方 Skill（两个都来自嘉立创官方 GitHub 组织）
-#    easyeda-cli  -> %USERPROFILE%\.claude\skills\easyeda-cli
-#    easyeda-eprj3 -> 任意工具目录，或本仓库 tools/
+# 2. 下载两个嘉立创官方 Skill（来自官方 GitHub 组织，Apache-2.0 / MIT）
+#    easyeda-cli:   https://github.com/easyeda/easyeda-cli-skill
+#    easyeda-eprj3: https://github.com/easyeda/easyeda-eprj3-skill
+#    easyeda-format（可选，格式参考）: https://github.com/easyeda/easyeda-format-skill
+#
+#    放置位置：
+#    - easyeda-cli  -> %USERPROFILE%\.claude\skills\easyeda-cli（Claude Code 的加载路径；
+#                      DSH/WorkBuddy 下由第 4 步的 Skill 加载动作接管，放哪都行）
+#    - easyeda-eprj3 -> 任意工具目录，或本仓库 tools/；后续命令引用它的 scripts/eda.js
 
-# 3. 确认客户端可用
+# 3. 确认客户端可用（若 lceda-pro 不在 PATH，换成客户端安装目录下的全路径，
+#    Windows 例："D:/soft/lceda-pro/lceda-pro.exe"）
 lceda-pro doctor        # 期望 ok:true、connected:true、versionMatch:true
 lceda-pro mode query    # 记录运行模式（ONLINE / HALF_OFFLINE / OFFLINE）
 ```
+
+### 第二层：接入本作品的审查 Skill（关键，最易漏）
+
+上面第 2 步放的是**嘉立创官方 Skill**，不是本作品的审查 Skill。你的审查 Skill 在仓库内 `skills/review/SKILL.md`，必须**显式加载进宿主**才生效：
+
+- 在 DSH / WorkBuddy 里把 `skills/review/SKILL.md`（连同 `skills/review/reference/api-names.md`）作为 Skill 加载，或直接在会话里喂给它并说"按这个 SKILL.md 执行"
+- **每一台电脑、每一个新窗口都要重做这一步**——Skill 不会自动跨窗口生效（这是"明明配好了却不知道怎么用"的最常见原因）
+- 加载后 Agent 才具备 `inspect → plan → await_confirm → apply → verify` 的全流程能力
+
+### 第三层：发起第一次检查
+
+在对话里说：
+
+> 用审查 Skill 检查 `examples/li-ion-555-breathing.eprj3`，给出问题清单和改版方案
+
+- 示例工程随仓库自带，**不用自己画板**；它故意保留 1 类网表错误（U1.6 未加 No-Connect），是标准测试靶子
+- Agent 会走到 `await_confirm` 停下，**必须你本人回"批准"**它才会真实改工程并复验；回"驳回"则带理由重出方案
+- 客户端 DRC 归零（`passed:true`）且重开工程不回退，才算闭环成功
+
+### 常见坑
+
+- `lceda-pro` 不在 PATH：把命令换成客户端安装目录下的全路径
+- 没有可用客户端会话时输出 `indeterminate` 是**正确行为**，不是失败；`doctor` 三项全绿才有确定结论
+- DRC 只认客户端结果，本地 `drc.js` 仅供参考
+- Windows 下 `$(command -v node)` 可能返回 `/c/.../node` 形式，Python 不认，脚本里直接写 `node.exe` 绝对路径
+- `importChanges` / `save()` 返回 `true` 不算落盘，成功看磁盘 sha/size 是否真的变了
 
 ## 别人如何快速复现
 
