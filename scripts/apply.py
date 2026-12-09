@@ -111,8 +111,11 @@ def _run_in_eda_session(ctx, js_body: str) -> dict:
         if not session_id:
             raise RuntimeError('open 未返回 sessionId：%r' % (opened,))
 
+        # --timeout 是 CLI 内部预算（默认 60000ms，实测做一轮 open+DRC 不够）；
+        # 与 _run_cli 的 subprocess 超时是两层，需分开设
         return _run_cli(
-            [client, 'invoke', '--session', session_id, '--code-file', js_path.replace('\\', '/')],
+            [client, 'invoke', '--session', session_id,
+             '--code-file', js_path.replace('\\', '/'), '--timeout', '300000'],
             600, 'invoke')
     finally:
         if session_id:
@@ -168,7 +171,7 @@ if (!proj) throw new Error('PROJECT_NOT_READY');
 
 // 实测：waitForReady 返回 true 后工程树仍可能为空，必须轮询
 let schs = [], pages = [];
-for (let i = 0; i < 40; i++) {
+for (let i = 0; i < 120; i++) {
   schs = (await eda.dmt_Schematic.getAllSchematicsInfo()) || [];
   pages = (await eda.dmt_Schematic.getAllSchematicPagesInfo()) || [];
   if (schs.length && pages.length) break;
@@ -236,7 +239,7 @@ if (!proj) throw new Error('PROJECT_NOT_READY');
 
 // 实测：waitForReady 返回 true 后 getAllPcbsInfo() 仍可能为空，必须轮询
 let pcbs = [];
-for (let i = 0; i < 40; i++) {
+for (let i = 0; i < 120; i++) {
   pcbs = (await eda.dmt_Pcb.getAllPcbsInfo()) || [];
   if (pcbs.length) break;
   await new Promise(function (r) { setTimeout(r, 500); });

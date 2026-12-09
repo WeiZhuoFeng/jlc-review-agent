@@ -144,6 +144,7 @@ const details = await eda.pcb_Drc.check(true, false, true);
 | 自动布线器遵守谁的间距 | 遵守工程自身的规则配置，**不遵守** `design.json` 的 `pcb.rules` |
 | `waitForReady` 返回 `true` ≠ 工程树就绪 | 紧接着调 `getAllPcbsInfo()` / `getAllSchematicPagesInfo()` **仍可能返回空数组**；必须轮询（500ms × 最多 40 次）后才能取 uuid |
 | `open --path` 的目录名 | **必须**以 `.eprj/.eprj2/.eprj3` 结尾；`xxx.snapshot` 这类名字会直接报 `INVALID_ARGS` |
+| `open --path` 传相对路径 | 相对路径按**客户端进程自己的 cwd** 解析，不是调用方 cwd；会打开错误工程（表现为工程树永远为空）。**必须传绝对路径** |
 | `importChanges` 的前置 | 必须 PCB 文档已激活（`openDocument` + `waitForDocumentReady`），且 `force=true` 才不会弹「导入更新」窗 |
 
 ---
