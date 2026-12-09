@@ -84,33 +84,40 @@ rm -rf jlc-practice_tmpcases
 | 操作不在 `ALLOWED_OPS` | **被拒绝**：执行前整体拒绝 |
 | 3) 结束到 4) 之前 | 工程文件**零改动**，停在 `await_confirm` |
 
-### 执行（当前实现：未接真实 EDA，会停在 aborted）
+### 执行：闭环已达成（2026-12-09 第五轮实测）
 
-`sch.setNoConnect` 需要 Source API 与会话内的 `primitiveId` / `pinId`，**骨架阶段未实现**。因此第 5 步会：
+两个 op 都已接入真实 EDA 会话，实测通过。数字如下（全部可在 `tests/evidence/case3/` 复核）：
 
-1. 先做工程快照
-2. 调用该 op 抛 `NotImplementedError`
-3. **回滚到快照**
-4. 追加 `aborted` 条目并记录原因
+| 项 | 实测值 |
+|---|---|
+| `apply` 结果 | `exit=0`、`applied=2`、总耗时 **30s** |
+| op1 `sch.setNoConnect` | 11.9s；`P1.esch2` **352,931 → 354,339**，`NO_CONNECT` **0 → 1**，sha `c16e19ea69f3 → d81096eb6ea7` |
+| op2 `pcb.importChanges` | 18.4s；`PCB1.epcb2` **243,892 → 253,483（+9,591）**，sha `d096c5e79bb4 → bd14d3b537af` |
+| `verify` | **16s**；`status=pass`、`action=verify`、`passed=true`、`channel=lceda-pro-cli`、exit=0 |
+| 重开工程后独立新会话 DRC | 仍 **`passed: true`**；PCB 保持 253,483 / `bd14d3b537af`（未回退，真持久化） |
+| 审批链 | 5 条连续：`inspect → plan → await_confirm → apply → verify`；apply 条目 `approvedBy=human:weizhuo`、`approvalSource=human-cli`、diffHash 与 await_confirm 一致 |
 
-退出码 3，输出 `{"ok": false, "rolledBack": true, ...}`。**这是当前预期行为，不是失败。**
+**关键实现点**：`importChanges` 只作用于编辑器**内存文档模型**，必须显式调用
+`pcb_Document.save()` 才会落盘；而 `save()` 返回 `true` 也**不等于**磁盘已更新——
+所以 op 成功的判据是**磁盘 sha/size 实际变化**，不是 API 返回值。
 
-### 目标行为（接入真实 EDA 会话后应达到）
+#### 曾经踩过的三个坑（保留，勿删）
 
-1. `apply` 成功写入 No-Connect 图元
-2. `verify` 复跑客户端 DRC 得到 `passed: true`
-3. 审批链完整：`inspect → plan → await_confirm → apply → verify`
-4. `decision-log.json` 中 `apply` 条目带批准人与 `diffHash`，且与 `await_confirm` 一致
+1. `imported:true` 但 PCB 一字节未变——只认返回值就会误报闭环成功（第四轮被落盘判据拦下并回滚，见 `tests/evidence/case3-attempt4-import-no-save/`）。
+2. `pcb_Drc.check(true,false,true)`（verbose）在客户端 4.1.128 上会挂死；类别改为独立会话 + 60s 预算，拿不到就写 `null`，绝不影响判定。
+3. 归档曾用"先删再复制"覆盖过上一轮证据，已固化为唯一目录名纪律（见 `SKILL.md` §8）。
 
-## 证据产物
+### 证据产物
 
 | 文件 | 内容 |
 |---|---|
-| `tests/evidence/case3/inspect.json` | 检查结果 |
-| `tests/evidence/case3/diff.json` | 方案与 `diffHash` |
-| `tests/evidence/case3/decision-log.json` | 完整审批链（含哈希链） |
-| `tests/evidence/case3/client-drc.raw.json` | 客户端 DRC 原始输出 |
-| `tests/evidence/case3/verify.json` | 复验结果（如已执行） |
+| `tests/evidence/case3/inspect.json` | 检查结果（`determinate`、`passed:false`、1 类 Netlist Error） |
+| `tests/evidence/case3/diff.json` | 方案与 `diffHash`（2 个 op） |
+| `tests/evidence/case3/decision-log.json` | 完整审批链（5 条，含哈希链与人工批准） |
+| `tests/evidence/case3/client-drc.raw.json` | 客户端 DRC 原始输出（bool 段） |
+| `tests/evidence/case3/client-drc-categories.raw.json` | 类别段原始输出（可选段） |
+| `tests/evidence/case3/verify.json` | 复验结果（`passed:true`） |
+| `tests/evidence/case3/reopen-drc/client-drc.raw.json` | 重开工程后独立会话的 DRC 复核 |
 
 ## 失败判据
 

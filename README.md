@@ -12,7 +12,7 @@
 
 核心取向是**人在回路**：Agent 不替工程师拍板，只负责把「哪里有问题、建议怎么改、改完验证了什么」讲清楚，把决定权留在人手上。
 
-> 当前状态：**骨架已完成并通过自检**。审查 Skill 契约、规则表、5 个脚本、3 个测试案例均已实现；审批门禁（哈希链、无后门、白名单）可验证。核心闭环的 `apply` 写入仍待接入真实 EDA 会话，属已知限制，详见 [审查 Skill](#审查-skill) 与 [状态](#状态与路线图)。
+> 当前状态：**核心闭环已打通（2026-12-09）**。审查 Skill 契约、规则表、6 个脚本、3 个测试案例均已实现；审批门禁（哈希链、无后门、白名单）可验证；`apply` 已接入真实 EDA 会话，`sch.setNoConnect` + `pcb.importChanges` 实测让客户端 DRC 归零（`passed:true`）。其余 6 个 op 仍为占位，属已知限制，详见 [审查 Skill](#审查-skill) 与 [状态](#状态与路线图)。
 
 ## 目标验收表
 
@@ -105,7 +105,8 @@ python tests/state_checks.py                                     # 12 项状态�
 ### 两个必读说明
 
 - **无 bridge 时输出 `indeterminate` 是正确行为，不是失败**：确定性判定要求 `doctor` 三项均正常；没有客户端会话时 Skill 会如实报"不可判定"，不会假装通过。
-- **`apply` 目前是骨架**：真实 EDA 写入尚未接入，走到执行会抛未实现 → 回滚 → 记 `aborted`，这是**已知限制而非 bug**。当前可稳定体验的是"检查 → 方案 → 审批门禁 → 复验判定"这几步。
+- **`apply` 已接入真实 EDA**（2026-12-09）：`sch.setNoConnect` 与 `pcb.importChanges` 均已实装，全链实测 `verify` 拿到 `passed:true`。其余 6 个 op 仍为占位，走到会抛未实现 → 回滚 → 记 `aborted`，这是**已知限制而非 bug**。
+- **成功判据是磁盘，不是返回值**：`importChanges` / `save()` 返回 `true` 都不代表已写盘，op 成功一律看 `pcb/*.epcb2` 的 sha/size 是否真的变了。
 
 ## 官方工具链参考（构造/导出工程用）
 
@@ -159,7 +160,7 @@ node scripts/eda.js run --dir <project>.eprj3 --file export.js --pcb --save
 - **客户端自动布线器不遵守 `design.json` 的间距规则**：实测路由器按自身更小间距布线，本地 DRC 会报大量间距项，而客户端 DRC 通过。要 10 mil 干净需手写走线或改工程规则配置。
 - **No-Connect 与 `"NC"` 不等价**：`design.json` 里标 `"NC"` 只保证不生成连线，不会在图页生成 No-Connect 图元，客户端仍可能报空网络焊盘。
 - **本地 DRC 为近似**：AABB 包络在斜角、圆弧、异形焊盘处偏保守。
-- **核心闭环未打通**：`apply` 的真实 EDA 写入尚未接入，且改原理图后需解决网表同步（Import Changes）才能让 DRC 归零；详见 [审查 Skill → 已知限制](#已知限制)。
+- **核心闭环已打通**：`sch.setNoConnect` + `pcb.importChanges` 已接入真实 EDA 会话，实测让 DRC 归零；关键是 `importChanges` 只改内存、必须显式 `save()` 且以磁盘 sha 为准；详见 [审查 Skill → 已知限制](#已知限制)。
 
 ## 依赖的官方 Skill 与许可
 
@@ -199,7 +200,7 @@ node scripts/eda.js run --dir <project>.eprj3 --file export.js --pcb --save
 - [x] 写入白名单与快照/回滚骨架
 - [x] ≥3 个可运行测试案例（真实工程实跑）
 - [ ] LLM 语义审查层（需求一致性判定）
-- [ ] 写入白名单接真实 EDA + 网表同步（Import Changes），打通复验闭环
+- [x] 写入白名单接真实 EDA + 网表同步（Import Changes），打通复验闭环（2026-12-09，`passed:true`）
 - [ ] 供应链数据采集（当前快照为空）
 
 ## 记录约定
@@ -215,7 +216,7 @@ node scripts/eda.js run --dir <project>.eprj3 --file export.js --pcb --save
 
 ## 审查 Skill
 
-本节描述已落地的审查 Skill 骨架。**契约与门禁已实现并可验证；接入编辑器的写入动作仍待实现**（见「已知限制」）。
+本节描述已落地的审查 Skill。**契约、门禁、真实 EDA 写入（2 个 op）与复验闭环均已实现并实测通过**；其余 6 个 op 仍为占位（见「已知限制」）。
 
 ### 目录
 
@@ -299,7 +300,7 @@ python scripts/verify.py --log tests/evidence/decision-log.json \
 |---|---|---|
 | [case1](tests/case1.md) | 检查能力 + 防误报 | U1.6 无 NC 标记被识别（客户端 1 类 Netlist Error）；TLC555 不被误报；交付物扩展名已修正故 pass |
 | [case2](tests/case2.md) | DRC 判定口径 | 客户端 1 类 Netlist Error / 0 间距违规；本地 33 处（8 mil）仅 advisory |
-| [case3](tests/case3.md) | 审批门禁 | 未批准一步不动；当前 `sch.setNoConnect` 未实现 → 快照后回滚并 `aborted` |
+| [case3](tests/case3.md) | 审批门禁 + 真实改工程 | 未批准一步不动；批准后 `apply` 写入 NC 并同步 PCB，`verify` 得 `passed:true`（实测数字见该文档） |
 
 ### 自检命令
 
@@ -321,11 +322,30 @@ python -m py_compile scripts/*.py                                # 脚本语法
 
 | 限制 | 现状 | 下一步 |
 |---|---|---|
-| **`sch.setNoConnect` 等写入未接真实 EDA** | `apply.py` 中这些 op 抛 `NotImplementedError`，快照后回滚并记 `aborted` | 接入真实 EDA 会话执行该 op，让 `inspect → apply → verify passed:true` 闭环真正跑通 |
+| ~~`sch.setNoConnect` 等写入未接真实 EDA~~ | **已打通**（2026-12-09）：`sch.setNoConnect` + `pcb.importChanges` 已实装并通过全链，`verify` 拿到 `passed:true` | 其余 6 个 op 仍为占位，按需逐个接入 |
+| **入库 op 的落盘判据** | op 成功只认磁盘 sha/size 变化；`save()` 返回 true 不作数 | 新增 op 时必须沿用同一判据 |
 | **供应链数据未采集** | `rules/supply-chain.json` 的 `snapshot.parts` 为 `[]`，`status: not-collected` | 按 `collectionProtocol` 采集真实 C 号与库存，填入并注明渠道与时间 |
 | **叠层/阻抗无工程声明** | 缺数据即 `indeterminate` | 在工程中声明叠层后再对照 |
 | 本地 DRC 仅近似 | AABB 近似，同一板 8 mil→33 处、默认规则→56 处 | 仅作线索，判定只认客户端 |
 | ONLINE 模式 | 不可用 `createProject` 建本地工程 | 一律本地 `.eprj3` + `open --path` |
+| verbose DRC 在 4.1.128 会挂死 | 类别采集改为独立会话 + 60s 预算，拿不到写 `null` | 判定只用 `check(true,false,false)` 布尔值 |
+
+### 闭环已打通（2026-12-09）
+
+核心闭环 **检查 → 方案 → 人工批准 → 真实改工程 → 客户端 DRC 复验** 已在副本上完整跑通：
+
+| 项 | 实测 |
+|---|---|
+| `apply` | `exit=0`、2 个 op、30s；SCH 352,931→354,339（`NO_CONNECT` 0→1）、PCB 243,892→253,483（+9,591） |
+| `verify` | 16s，`passed:true`、`channel=lceda-pro-cli` |
+| 重开工程后独立 DRC | 仍 `passed:true`，PCB sha 未回退（真持久化） |
+| 审批链 | 5 条连续，`apply` 条目带 `approvedBy=human:weizhuo` 与一致的 `diffHash` |
+
+根因经官方文档原文核验：`pcb_Document.importChanges` 只改**内存文档模型**，必须显式
+`pcb_Document.save()` 才落盘；而 `save()` 返回 `true` 也**不等于**磁盘已更新——所以成功判据
+是磁盘 sha/size 实际变化。完整证据见 [tests/evidence/case3](tests/evidence/case3)。
+
+> 尚未验证：`sch_Document.save()` 是否需要（本轮 SCH 已实测落盘，属待独立复验的备忘，**不计为已验证**）。
 
 > 供应链部分明确为**框架就绪、数据待采集**：`rules/supply-chain.json` 已记录一次实测探查（`design.json` 无 LCSC 字段、BOM 唯一 `Cxxxx` 为 `C0603` 封装名），因此当前没有任何真实料号，所有供应链结论一律 `indeterminate`。
 

@@ -187,31 +187,138 @@
 
 ---
 
-## 2026-12-09 · 让别人 clone 后能真正跑起来
+## 04 闭环尝试：第 1–2 步（2026-12-09 00:00–00:10）
 
-**动机**：外部人员 clone 仓库后无法复现案例——`examples/` 只有 `.gitkeep`，而 case1/2/3 写死要读练习板 `li-ion-555-breathing.eprj3` 和 `design.json`，二者都在仓库外的 `jlc-practice/`。这是可复现性硬缺口，直接影响赛事"可运行测试案例"评分。
+### 临时完全权限时段（已结束）
 
-**本轮改动**（纯文件操作，不涉及 EDA 会话/bridge/提权）：
-1. 把 `li-ion-555-breathing.eprj3`（593 KB）与 `design.json`（21 KB）复制进 `examples/`。只复制未 `open`，避免客户端回写索引污染副本；原练习板 `jlc-practice/` 未触碰（实测 `P1.esch2` mtime 仍为 12-08 21:42）。
-2. 三个案例路径改为仓库内相对路径：`PROJECT=examples/...`、`DESIGN=examples/design.json`；`BRIDGE` 改为"需自行安装官方 skill"的说明。只改路径字符串，预期结果与实测记录一字未动。
-3. README 修正五处立项时过时描述（当前状态、运行命令归属、测试案例表、已知限制、路线图勾选），新增"别人如何快速复现"节（对话式 + 命令行两条路径、前置依赖、无 bridge 报 `indeterminate` 属正确、`apply` 是骨架的诚实说明）。"审查 Skill"节里的准确描述未动。
+- 起因：`lceda-pro doc api` 在「工作区内修改」下启动即失败（`can't open file for write !`），实测 `C:\Users\hp\AppData\Local\LCEDA-Pro` 与 `D:\soft\lceda-pro` 均不可写。
+- 授权：用户同意临时完全权限，范围限定 **第 1–2 步**。
+- 起止：约 `2026-12-09 00:00` → `00:09:31`（会话关闭后即止）。
+- 未改动任何 ACL 或系统设置。
 
-**自检结果**：示例工程完整（`.esch2`/`.epcb2`/`design.json` 齐全）；无残留 `<path-to>`；`schema_checks.py` 30 项、`state_checks.py` 12 项、`py_compile` 全过。
+### 跑过的命令
 
-**意义**：这一步把作品从"能交付"变成"别人拿到就能用"——补上了赛事可复现性的最后缺口。与 `apply` 闭环（卡在网表同步）无关，是独立且确定的收益。
+```
+lceda-pro doc api --class-name SCH_SourcePin --method-name setNoConnect
+lceda-pro doc api --class-name ISCH_SourcePinNoConnectOptions
+lceda-pro doc api --class-name SCH_SourcePrimitiveComponent
+lceda-pro doc api --class-name SCH_SourcePin
+lceda-pro doc api --class-name SCH_SourcePrimitiveComponent --method-name get
+lceda-pro doc api --class-name SCH_SourcePin --method-name getGeometry
+lceda-pro doc api --class-name ISCH_SourceIdentity
+lceda-pro doc api --class-name ISCH_SourcePinGeometryItem
+lceda-pro doc api --class-name DMT_EditorControl
+lceda-pro doc api --class-name DMT_EditorControl --method-name openDocument
+lceda-pro open --path jlc-practice_tmpcases/case3.eprj3 --headless true
+lceda-pro invoke --session <id> --code-file discover.js
+lceda-pro invoke --session <id> --code-file apply-nc.js
+lceda-pro invoke --session <id> --code-file drc-open-pcb.js
+lceda-pro invoke --session <id> --code-file drc-leaf.js
+lceda-pro session close --session <id> --destroy
+```
+
+### 第 1 步结论：真实入参
+
+`ISCH_SourcePinNoConnectOptions`（5 必填 + 1 可选）：
+
+| 字段 | 必填 | 说明 |
+|---|---|---|
+| `projectId` | 是 | 工程 UUID |
+| `schematicName` | 是 | 原理图名（工程内唯一） |
+| `pageName` | 是 | 图页名（原理图内唯一） |
+| `primitiveId` | 是 | 器件图元 ID |
+| `pinId` | 是 | 引脚 ID（已含器件 ID，仍需同时传 primitiveId） |
+| `noConnect` | 否 | 默认 `true` |
+
+取 ID 的实际路径（全部实测）：`dmt_Project.getCurrentProjectInfo().uuid` → `dmt_Schematic.getAllSchematicsInfo()`（`name` + `page[].name`）→ `sch_SourcePrimitiveComponent.get({identity, designator:'U1'})` 返回 `primitiveId` → `sch_SourcePin.getGeometry({identity, primitiveId})` 返回每个引脚的 `pinId` / `pinNumber`。
+
+本板实测值：U1 `primitiveId = ecf23eaa6aedc40a`，引脚 6（STDBY）`pinId = ecf23eaa6aedc40a-e7`。
+
+### 第 2 步结论：写入成功，但 DRC 未归零 —— 未达标
+
+| 项 | 结果 |
+|---|---|
+| `setNoConnect` | `ok: true`，返回 `{primitiveId, pinId, noConnect:true}` |
+| `waitForAllDocsConsistent` | `ok: true`，`timeout:false` |
+| `waitForPersistReady` | `ok: true`，`waitedMs: 402`，`pendingDocs: []` |
+| 图元落盘 | **是**：副本 `.esch2` 新增 `ATTR`，`key:"NO_CONNECT"`、`value:"yes"`、`parentId` = U1.6 的 `pinId` |
+| 客户端 DRC（前后） | **均为 `false`**，均 1 类 |
+
+**DRC 从未变成 `true`，按交接约定停下，不改代码硬凑。**
+
+### 关键发现：那 1 类 Netlist Error 的真实成因被我们搞错了
+
+取 DRC 叶子节点明细：
+
+```json
+{"ruleName":"Import Changes","ruleTypeName":"Import Changes",
+ "errorType":"Netlist Error",
+ "explanation":{"str":"PCB and schematic netlist does not match. You can click on the rule name \"Import Changes\" to view the difference."},
+ "obj1":{"typeName":"Schematic Netlist"},"obj2":{"typeName":"PCB Netlist"}}
+```
+
+也就是说，这条错误的规则是 **`Import Changes`（原理图与 PCB 网表不一致）**，不是「引脚没有 NC 标记」这类规则。
+
+此前在 case1/case2 与上一轮 DEVLOG 中，把它归因为「U1.6 是无网络焊盘」——**该归因不准确**，需要修正：U1.6 可能是差异之一，但错误的性质是**两个网表不一致**，仅给原理图打 NC 并不会让 PCB 侧自动同步。
+
+### 遗留待办（第 3 步之前必须先解决）
+
+1. 让 PCB 同步原理图变更（Import Changes / 更新 PCB），否则 DRC 的 `Import Changes` 永远为 false，`verify` 不可能通过。
+2. 修正 case1/case2/DEVLOG 中对 Netlist Error 的归因描述。
+3. `open --path` 只接受以 `.eprj/.eprj2/.eprj3` 结尾的路径：`case3.md` 里写的 `jlc-practice_tmpcases/case3`（无后缀）会导致 `INVALID_ARGS`，需改为 `case3.eprj3`。
+4. 副本 `jlc-practice_tmpcases/case3.eprj3` 暂时保留（内含已写入的 NC 标记与 ATTR 记录），供复核；清理前会先问。
 
 ---
 
-## 2026-12-09 · 赛事硬性交付物核对与本轮小修
+## 第五轮收官：闭环打通（2026-12-09 23:38）
 
-**动机**：按赛事原文逐条核对「开源材料 / 开发记录 / 复现说明」三项硬性要求。
+### 根因：`importChanges` 只改内存，必须显式 `save()`
 
-**核对结论**：
-- 中文 README：已有。
-- **目标验收表：原缺失**，本轮新增「目标验收表」节，把立项 9 项目标逐条列出验收标准、当前状态（✅/🟡/⬜）与对应证据，供评审逐项核验；未达成项（改版写入、供应链/叠层数据、演示视频）如实标注。
-- 开发记录：9 个 commit，2026-12-08 22:29 立项 → 2026-12-09 18:36，真实连续，无临近截止突击。
-- 复现说明：≥3 案例 + 安装步骤 + 运行命令 + 各案例预期结果均齐。
+前面连续四轮失败都不是"参数不对"，而是漏了一个 API。`PCB_Document.save` 的官方 remarks 原文：
 
-**本轮修正**：README「安装步骤」的 clone 地址原写成 `WeiZuoFeng`（无 h，GitHub API 返回 404），与其余各处 `WeiZhuoFeng`（有 h，API 200、remote 实际地址）不一致——这会让别人 clone 直接失败、砸在复现要求上。已改正，全仓库 grep 确认无残留错误地址。
+> **内存态与磁盘态**：`PCB_Document.importChanges` 与 `pcb_PrimitiveComponent` 的读写都作用于编辑器**内存文档模型**；未调用本接口（或本接口未真正落盘）时，内存态与 `.epcb2` 不一致，此时重启或重开工程会回退到磁盘上的旧封装；需要改完即持久化时，须在每次变更后调用本接口并核验磁盘。
+
+> **返回值语义**：`true` 只表示保存链路未报错，**不等于磁盘文件已更新**。
+
+这两句同时解释了此前的两个"怪现象"：`imported:true` 但 PCB 一字节未变；以及第 2 步为何"看起来成功"（那次的环境是客户端 4.1.126）。
+
+**归因纠错（重要）**：我曾在报告里把 diag-b 的 SCH 数字误贴给 step2，并据此推断"打 NC 是 import 成功的触发条件"。实测纠正：`step2.eprj3` 的 SCH 是 352,931 / `C16E19EA69F3` / `NO_CONNECT=0`，**从未打过 NC**。NC 与 import 成功**无因果关系**。
+
+### 定位过程（三次对照，全部只读）
+
+| 实验 | 结论 |
+|---|---|
+| A/B/C 三组（基线 / 打 NC / 只 import） | B、C 的 PCB 都不变 → 问题在 import 本身，不是会话复用、不是 NC 触发 |
+| 显式 uuid（schUuid / pcbUuid） | 两个变体都 `imported:true` 且盘上不变 → "4.1.128 要求显式 uuid"被否证 |
+| step2 在 4.1.128 下跑 bool DRC | `passed:true` 19.4s → **DRC 判定没问题**，问题在 import 写盘 |
+| diag-e（import + save） | PCB `243,892 → 253,483`（**+9,591**），关会话重开后 sha 不回退，DRC `passed:true` |
+
+### 第五轮全链实测
+
+- `apply`：`exit=0`、2 op、**30s**
+  - op1 `sch.setNoConnect` 11.9s：SCH **352,931 → 354,339**，`NO_CONNECT` **0 → 1**，sha `c16e19ea69f3 → d81096eb6ea7`
+  - op2 `pcb.importChanges` 18.4s：PCB **243,892 → 253,483（+9,591）**，sha `d096c5e79bb4 → bd14d3b537af`
+- `verify`：**16s**，`determinate` / `passed:true` / `channel=lceda-pro-cli` / exit=0
+- 重开工程后独立新会话 DRC：仍 `passed:true`，PCB 保持 253,483 / `bd14d3b537af`（真持久化）
+- 审批链 5 条连续：inspect → plan → await_confirm → apply(`approvedBy=human:weizhuo` + 一致 diffHash) → verify
+- commit：`28fb2dc`
+
+### 这轮学到的东西（都写进了代码与文档）
+
+1. **`true` ≠ 落盘**。`importChanges` / `save()` 都可能报 true 而盘上没动；op 成功必须看 sha/size。
+2. **verbose DRC 在 4.1.128 会挂死**：`check(true,false,true)` 曾 300s 超时（4.1.126 约 1s）。判定只用 bool 段，类别段独立会话 + 60s 预算，拿不到写 `null`。
+3. **`waitForReady` 返回 true 不代表树就绪**：`getCurrentProjectInfo` / `getAllPcbsInfo` / 原理图页都需轮询。
+4. **归档不能"先删再复制"**：曾因此覆盖掉一轮证据（不可恢复），已固化为唯一目录名纪律。
+5. **`open --path` 的相对路径按客户端 cwd 解析**，必须转绝对路径，否则打开错误工程。
+
+### 保留的失败记录（不删、不美化）
+
+`case3-attempt1`（300s 超时）、`case3-attempt2`（import 报 true 未落盘 + verify 断链）、`case3-attempt3-cli-timeout`（verbose 挂死）、`case3-attempt4-import-no-save`（落盘判据拦下并回滚），以及 `diag-e` / `diag-2-128` 辅助实验证据。失败本身就是"判据有效"的证明。
+
+### 未验证事项（如实留档）
+
+- `sch_Document.save()` 是否需要：本轮 op1 的 SCH 已实测落盘（sha 变化），但未单独验证"不加 save 是否会丢"，记为**待独立复验**，不计为已验证。
+
+
 
 

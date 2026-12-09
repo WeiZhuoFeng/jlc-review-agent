@@ -70,18 +70,21 @@ const details = await eda.pcb_Drc.check(true, false, true);
 | 无头写盘 | `saveFileToFileSystem` | `await eda.sys_FileSystem.saveFileToFileSystem(uri, fileData, fileName?)` | ≥ 4.1.70 | 实测 |
 | 弹窗保存 | `saveFile` | `await eda.sys_FileSystem.saveFile(fileData, fileName?)` | ≥ 4.1.70 | 实测（**CLI 不可用**） |
 
-### D-2. PCB 文档操作（原理图 ↔ PCB 同步）
+### D-2. PCB 文档操作（原理图 ↔ PCB 同步 / 保存）
 
 | 用途 | 真实名称 | 调用形态 | 版本门槛 | 验证状态 |
 |---|---|---|---|---|
-| 原理图 → PCB 同步 | `importChanges` | `await eda.pcb_Document.importChanges(uuid?, force?)` | 文档未标注门槛（本机 4.1.126 存在） | **实测（单独）** |
+| 原理图 → PCB 同步 | `importChanges` | `await eda.pcb_Document.importChanges(uuid?, force?)` | 文档未标注门槛 | **实测（闭环，2026-12-09）** |
+| **保存 PCB 文档** | `save` | `await eda.pcb_Document.save()` | 同上 | **实测** |
 | 反向同步 | `importChanges` | `await eda.sch_Document.importChanges(force?)` | 同上 | 文档 |
+| 保存原理图文档 | `save` | `await eda.sch_Document.save()` | 同上 | 文档（本轮未需要） |
 
 - `uuid` 省略时默认取「同一 Board 下关联的原理图」；传入游离 PCB 或导入失败返回 `false`。
-- `force=true`：跳过「导入更新」弹窗、自动全量导入并**等待导入完成后再返回**。无头 / CLI 环境必须传 `true`，否则会尝试弹窗。
-- 返回 `boolean`。
-- 前置条件：PCB 文档必须已激活（`openDocument` + `waitForDocumentReady`）。
-- **验证范围仅限单独调用**：本文件不记录「打 NC + 同步」组合的效果，组合结论留待第 4 步实跑后再写。
+- `force=true`：跳过「导入更新」弹窗、自动全量导入并**等待导入完成后再返回**。无头 / CLI 环境必须传 `true`。
+- **`importChanges` 只作用于编辑器内存文档模型**：不调用 `pcb_Document.save()` 时，内存态与
+  `.epcb2` 不一致，重开工程会回退到磁盘旧内容。**必须显式 save**。
+- **`save()` 返回 `true` 也不等于磁盘已更新**（官方 remarks 原文）；对落盘敏感的流程必须读
+  `pcb/*.epcb2` 的 sha256 / size 复核。本项目的 `apply` 就是这么判定的。
 
 ### E. Source API（改版执行用）
 
@@ -126,9 +129,12 @@ const details = await eda.pcb_Drc.check(true, false, true);
 ## 四、判定口径（硬规则）
 
 1. **DRC 通过/失败只认 `pcb_Drc.check(true, false, false)` 的布尔返回值。**
-2. 本地 `drc.js` 的数字一律标 `advisory`，**不得**参与判定。它在同一块板上的表现：10 mil → 57 项、8 mil → 33 项、6 mil → 9 项，而客户端同期只报 1 类 Netlist Error。数字随规则变化，正说明它只能作线索。
-3. 网表一致性用 `netcheck`（原理图 ↔ PCB 逐脚比对），与 DRC 是两件事，不能互相替代。
-4. 任何判定都必须能追到落盘证据（见 `decision-log.schema.json` 的 `evidence[].kind`）。
+2. **API 返回 `true` ≠ 落盘成功。** `importChanges` / `save()` 都可能返回 `true` 而磁盘一字节未变
+   （2026-12-09 实测：`importChanges` 报 `true`，PCB sha256 与改前完全相同）。任何"改工程成功"的结论
+   必须以目标文件的 sha256 / size 实际变化为依据，否则就是**假成功**——这是审查 Agent 最危险的失效模式。
+3. 本地 `drc.js` 的数字一律标 `advisory`，**不得**参与判定。它在同一块板上的表现：10 mil → 57 项、8 mil → 33 项、6 mil → 9 项，而客户端同期只报 1 类 Netlist Error。数字随规则变化，正说明它只能作线索。
+4. 网表一致性用 `netcheck`（原理图 ↔ PCB 逐脚比对），与 DRC 是两件事，不能互相替代。
+5. 任何判定都必须能追到落盘证据（见 `decision-log.schema.json` 的 `evidence[].kind`）。
 
 ---
 
@@ -146,6 +152,9 @@ const details = await eda.pcb_Drc.check(true, false, true);
 | `open --path` 的目录名 | **必须**以 `.eprj/.eprj2/.eprj3` 结尾；`xxx.snapshot` 这类名字会直接报 `INVALID_ARGS` |
 | `open --path` 传相对路径 | 相对路径按**客户端进程自己的 cwd** 解析，不是调用方 cwd；会打开错误工程（表现为工程树永远为空）。**必须传绝对路径** |
 | `importChanges` 的前置 | 必须 PCB 文档已激活（`openDocument` + `waitForDocumentReady`），且 `force=true` 才不会弹「导入更新」窗 |
+| **`importChanges` 只改内存** | 必须接着调 `pcb_Document.save()` 才落盘；只调屏障（`waitForAllDocsConsistent` / `waitForPersistReady`）**不覆盖 PCB 内存模型** |
+| **`save()` 的返回值** | 返回 `true` 仅表示"保存链路未报错"，**不代表磁盘已更新**；须读 sha256/size 复核 |
+| **verbose DRC 在 4.1.128 挂死** | `pcb_Drc.check(true,false,true)` 可能 300s 超时（4.1.126 约 1s）；**判定只用 `check(true,false,false)`**，类别名单独会话 + 60s 预算，拿不到写 `null` |
 
 ---
 
