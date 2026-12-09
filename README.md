@@ -43,7 +43,7 @@
 
 ## 安装步骤（别人照着做即可）
 
-本作品不是装进嘉立创的插件，而是跑在 DSH / WorkBuddy 里的**工作流 Skill** + 一组脚本。完整配置分三层：① 装依赖与官方 Skill → ② 接入本作品的审查 Skill → ③ 发起第一次检查。**三层缺一不可**——只做第 ① 层（clone + doctor）是配不好这个 Skill 的。
+本作品不是装进嘉立创的插件，而是跑在 DSH / WorkBuddy 里的**工作流 Skill** + 一组脚本。完整配置分三层：① 装依赖与官方 Skill → ② 接入本作品的审查 Skill → ③ 检查你自己的板。**三层缺一不可**——只做第 ① 层（clone + doctor）是配不好这个 Skill 的。
 
 前置条件：
 
@@ -86,15 +86,25 @@ lceda-pro mode query    # 记录运行模式（ONLINE / HALF_OFFLINE / OFFLINE�
 - **每一台电脑、每一个新窗口都要重做这一步**——Skill 不会自动跨窗口生效（这是"明明配好了却不知道怎么用"的最常见原因）
 - 加载后 Agent 才具备 `inspect → plan → await_confirm → apply → verify` 的全流程能力
 
-### 第三层：发起第一次检查
+### 第三层：检查你自己的板
 
-在对话里说：
+先让你的工程在编辑器里可达，再在对话里发起检查：
 
-> 用审查 Skill 检查 `examples/li-ion-555-breathing.eprj3`，给出问题清单和改版方案
+```bash
+# 1. 用客户端打开你自己的工程（本地 .eprj3 目录）
+lceda-pro open --path <你的工程>.eprj3
+# 2. 确认连接正常（三项全绿）
+lceda-pro doctor
+```
 
-- 示例工程随仓库自带，**不用自己画板**；它故意保留 1 类网表错误（U1.6 未加 No-Connect），是标准测试靶子
-- Agent 会走到 `await_confirm` 停下，**必须你本人回"批准"**它才会真实改工程并复验；回"驳回"则带理由重出方案
-- 客户端 DRC 归零（`passed:true`）且重开工程不回退，才算闭环成功
+在 DSH / WorkBuddy 对话里说：
+
+> 用审查 Skill 检查 `<你的工程>.eprj3`，给出问题清单和改版方案
+
+- **换成你自己的板**：把上面的路径替换成你的 `.eprj3` 工程；没有本地工程可用嘉立创 EDA 专业版打开后另存为本地，或用官方 `easyeda-eprj3` skill 由 `design.json` 构造
+- Agent 按 `inspect → plan → await_confirm → apply → verify` 走：先只读检查给出问题清单和方案 diff，**不会动你的工程**
+- 到 `await_confirm` 会停下，**必须你本人回"批准"**它才会真实改工程并复验；回"驳回"则带理由重出方案
+- 改完自动复验：网表比对 + 客户端 DRC，结果（含改前改后对照）落盘到 `tests/evidence/` 供你核对
 
 ### 常见坑
 
@@ -117,14 +127,14 @@ lceda-pro mode query    # 记录运行模式（ONLINE / HALF_OFFLINE / OFFLINE�
 | Node.js / Python | Node ≥ 18，Python 3 标准库 | 跑官方 bridge 与本仓库脚本 |
 | 官方 Skill | `easyeda-cli` + `easyeda-eprj3`（见[依赖](#依赖的官方-skill-与许可)） | CLI 驱动与 `.eprj3` 构造/检查 |
 
-仓库已随附示例工程 `examples/li-ion-555-breathing.eprj3` 与 `examples/design.json`，clone 后即可用，**无需自己画板或造工程**。该示例故意保留 1 类网表错误（Netlist Error），正好作为「检查发现问题 → 人批准 → 改版落盘 → 复验归零」的标准测试靶子；三个案例全部基于它，评审可完全复现。
+配置步骤见上面[安装步骤](#安装步骤别人照着做即可)三层。配好后就可以检查你自己的板——仓库随附的示例工程只是给你试手和评审复现用的，不是必选项。
 
 ### 路径 A：对话式（主用法）
 
 ```text
-1. git clone 本仓库
-2. 把 skills/review/SKILL.md 喂给你的 DSH（或作为 Skill 加载）
-3. 在对话里说："用审查 Skill 检查 examples/li-ion-555-breathing.eprj3，给出问题清单和改版方案"
+1. 按「安装步骤」配好三层（含加载 skills/review/SKILL.md）
+2. 用客户端打开你的工程：lceda-pro open --path <你的工程>.eprj3
+3. 在对话里说："用审查 Skill 检查 <你的工程>.eprj3，给出问题清单和改版方案"
 4. 看 Agent 按 inspect → plan → await_confirm → apply → verify 走；到 await_confirm 会停下等你批准
 5. 你回"批准"或"驳回"，它才继续（驳回会带着理由回 plan 重出方案）
 ```
@@ -133,9 +143,9 @@ lceda-pro mode query    # 记录运行模式（ONLINE / HALF_OFFLINE / OFFLINE�
 
 ```bash
 git clone https://github.com/WeiZhuoFeng/jlc-review-agent.git && cd jlc-review-agent
-lceda-pro open --path examples/li-ion-555-breathing.eprj3
+lceda-pro open --path <你的工程>.eprj3
 lceda-pro doctor        # 期望 ok:true / connected:true / versionMatch:true
-# 然后按 tests/case1.md 的命令跑 check_project.py，对照文档预期结果
+# 具体检查命令见「审查 Skill → 运行」，按你的工程路径替换参数
 python tests/schema_checks.py .review/decision-log.schema.json   # 30 项断言
 python tests/state_checks.py                                     # 12 项状态用例
 ```
