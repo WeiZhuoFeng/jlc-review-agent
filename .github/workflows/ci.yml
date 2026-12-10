@@ -35,7 +35,7 @@ jobs:
       - name: silk（DFM-SLK 丝印压焊盘，25 项）
         run: python tests/silk_checks.py
 
-      - name: cli（独立 CLI 路由 / 防后门，42 项）
+      - name: cli（独立 CLI 路由 / 防后门，44 项）
         run: python tests/cli_checks.py
 
       - name: plan（执行能力标注 + 报告分区，20 项）

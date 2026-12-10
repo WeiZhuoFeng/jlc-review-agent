@@ -189,7 +189,7 @@ python tests/state_checks.py                                     # 25 项状态/
 python tests/report_checks.py                                    # 51 项报告回归断言
 python tests/apply_checks.py                                     # 23 项 apply 回归
 python tests/silk_checks.py                                      # 25 项 DFM-SLK 回归（无需客户端）
-python tests/cli_checks.py                                       # 42 项独立 CLI 路由/防后门回归
+python tests/cli_checks.py                                       # 44 项独立 CLI 路由/防后门回归
 python tests/plan_checks.py                                      # 20 项执行能力标注/报告分区回归
 ```
 
@@ -480,7 +480,7 @@ node scripts/eda.js run --dir <project>.eprj3 --file export.js --pcb --save
 - [x] 工程数据路线拍板（本地 `.eprj3`）
 - [x] 仓库脚手架与记录归档
 - [x] 只读检查器（规则引擎部分，含 DFM/交付物检查）
-- [x] 改版 diff 生成与审批状态机（7 状态 + 哈希链，七套自检 30/25/51/23/25/42/20 项全通过，CI 自动跑）
+- [x] 改版 diff 生成与审批状态机（7 状态 + 哈希链，七套自检 30/25/51/23/25/44/20 项全通过，CI 自动跑）
 - [x] 写入白名单与快照/回滚骨架
 - [x] ≥3 个可运行测试案例（真实工程实跑）
 - [ ] LLM 语义审查层（需求一致性判定）
@@ -532,7 +532,7 @@ tests/
 ├── report_checks.py          # 报告诚信/健壮性回归（51 项，含丝印渲染与执行能力分区）
 ├── apply_checks.py           # apply 白名单/replacePart 回归（23 项）
 ├── silk_checks.py            # DFM-SLK 丝印检测回归（25 项，纯本地无客户端）
-├── cli_checks.py             # 独立 CLI 路由/防后门回归（42 项）
+├── cli_checks.py             # 独立 CLI 路由/防后门回归（44 项）
 ├── plan_checks.py            # 执行能力标注/报告分区回归（20 项）
 └── evidence/                 # 运行证据（含成功链与各轮失败归档，JSON 文本）
 ```
@@ -606,7 +606,7 @@ python tests/state_checks.py                                     # 状态机/门
 python tests/report_checks.py                                    # 报告诚信/健壮性回归（51 项）
 python tests/apply_checks.py                                     # apply 白名单/replacePart 回归（23 项）
 python tests/silk_checks.py                                      # DFM-SLK 丝印检测回归（25 项，无需客户端）
-python tests/cli_checks.py                                       # 独立 CLI 路由/防后门回归（42 项）
+python tests/cli_checks.py                                       # 独立 CLI 路由/防后门回归（44 项）
 python tests/plan_checks.py                                      # 执行能力标注/报告分区回归（20 项）
 python -m py_compile scripts/*.py jlc-review.py                   # 脚本语法（bash/Git Bash；PowerShell 不展开 *，需逐个列出）
 ```

@@ -118,6 +118,17 @@ def test_approve_gate():
                              '--approval-source', 'external-ticket',
                              '--target-kind', 'project', '--target-ref', 'd'])
     check(script_of(cmd) == 'state.py', 'external-ticket 来源可用（外部锚定）')
+    # approvedBy 缺省时用 actor 补齐（底层 apply 门禁强制该字段）
+    check('--approved-by' in cmd and 'human:alice' in cmd,
+          'approve 缺省 --approved-by 时用 human: actor 补齐')
+    # 显式给的 approvedBy 优先，不重复添加
+    cmd2 = cli.build_command(['approve', '--actor', 'human:alice',
+                              '--approved-by', 'human:bob',
+                              '--diff-hash', 'sha256:' + 'a' * 64,
+                              '--approval-source', 'human-cli',
+                              '--target-kind', 'project', '--target-ref', 'd'])
+    check(cmd2.count('--approved-by') == 1 and 'human:bob' in cmd2,
+          '显式 approvedBy 优先且不重复')
 
 
 def test_unknown_sub():

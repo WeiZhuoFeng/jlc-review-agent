@@ -477,7 +477,7 @@ lceda-pro session close --session <id> --destroy
 
 **前置核查**：实跑五套回归，确认全部纯本地（只用标准库 + 本地文件），客户端依赖只在 `tests/case*.md` 的真实落盘验证里——这是 CI 编排的依据。
 
-**1. 独立 CLI（jlc-review.py，42 项回归）**
+**1. 独立 CLI（jlc-review.py，44 项回归）**
 - 六个子命令 check/plan/approve/apply/verify/log；只做参数转发 + 友好提示 + 防后门，不重造判定逻辑，故与底层脚本行为恒一致。
 - 防后门：`--force/--yes/--skip-approve/--no-approve/--auto-approve` 一律拒绝；approve 必须 `human:` 主体 + diff-hash + 合法 approval-source + target。
 - 不依赖 DSH/WorkBuddy 宿主自动加载——消除"配好了新窗口不认识 Skill"的最大体验断点，同时打开 CI 入口。
@@ -502,6 +502,8 @@ lceda-pro session close --session <id> --destroy
 - README 增"规则覆盖对照"表：逐维度列"查了什么/没查什么"，明确不承诺官方 Skill 的 55 条接口级规则，建议把官方 skill 作前置检查层、本作品专注"发现问题后的安全改版闭环"。
 - 验收表第 9 项演示视频降为 🟡（分镜已入库待录），README 增 6 段分镜要点；DSH 自动加载实测给出 4 步判定流程，强调独立 CLI 是不依赖该机制的兜底。
 
-**验证**：7 套回归全绿（schema 30 / state 25 / report 51 / apply 23 / silk 25 / cli 42 / plan 20）；端到端 apply 条目 environment 正确落盘（tty/hostname/pid/python/tsMonotonic）且链校验通过、external-ticket 来源可用。
+**验证**：7 套回归全绿（schema 30 / state 25 / report 51 / apply 23 / silk 25 / cli 44 / plan 20）；端到端 apply 条目 environment 正确落盘（tty/hostname/pid/python/tsMonotonic）且链校验通过、external-ticket 来源可用。
+
+**自查补修（写完复核指令前自己挑刺发现）**：CLI 的 approve 示例命令缺 `--approved-by`，而底层 `state.py` 的 apply 门禁强制该字段——照文档抄会失败。修 `build_command`：approve 缺省 `--approved-by` 时用 `human:` actor 自动补齐（显式 given 优先、不重复），cli 回归 42→44 项，并端到端验证 approve 成功落盘、`approvedBy=human:alice`。这类"文档示例与底层门禁不一致"正是独立复核要重点查的。
 
 **仍未做（诚信边界，未声称完成）**：直接在 PCB 上编辑几何/丝印/板框仍受客户端 beta 写 API 崩溃所限；演示视频与 DSH 自动加载实测需本人/环境配合，本轮只交付分镜与步骤。

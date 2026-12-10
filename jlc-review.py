@@ -105,6 +105,11 @@ def build_command(argv: list[str]) -> list[str]:
                            '（human-chat/human-cli/human-ui/external-ticket）')
         if not _flag_value(rest, '--target-kind') or not _flag_value(rest, '--target-ref'):
             raise CliError('approve 必须提供 --target-kind 与 --target-ref')
+        # 底层 state.py 的 apply 门禁强制 approvedBy（批准人）；approve 的 actor
+        # 语义就是批准人，缺省时用 actor 补齐，避免用户漏写导致 approve 失败。
+        # 显式给的 --approved-by 优先（仍须 human:，由底层强校验）。
+        if not _flag_value(rest, '--approved-by'):
+            rest = rest + ['--approved-by', actor]
 
     return [sys.executable, script_path] + prefix + rest
 
