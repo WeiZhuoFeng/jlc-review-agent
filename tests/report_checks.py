@@ -237,6 +237,28 @@ def test_verify_evidence_ref():
             os.remove(path)
 
 
+def test_reason_non_string_rationale():
+    """第三轮评审 P1：rationale 非字符串不得让 HTML 报告崩溃。
+
+    diff.json 是明文，build_changes 不校验 rationale 类型；此前
+    authoritative + "；理由：" + why 遇到数字/数组/dict 会抛 TypeError。
+    """
+    for val in (123, ['x'], {'why': 'x'}, True):
+        ch = {'op': 'sch.fixNetLabel', 'rationale': val,
+              'target': {'kind': 'net', 'ref': 'VCC'}}
+        try:
+            html = r.render_changes([ch])
+        except Exception as exc:
+            raise AssertionError('rationale=%r 不得崩溃: %s' % (val, exc))
+        check(r.esc(str(val)) in html, 'rationale=%r 应原样展示' % (val,))
+        check('理由：' in html, 'rationale=%r 应带理由前缀' % (val,))
+    # falsy rationale 回退到 note；两者都空时不出现理由前缀
+    h = r.render_changes([{'op': 'x', 'rationale': 0, 'note': '回退理由'}])
+    check('理由：回退理由' in h, 'rationale=0 应回退到 note')
+    h2 = r.render_changes([{'op': 'x', 'rationale': None}])
+    check('理由：' not in h2, 'rationale 为空时不得出现理由前缀')
+
+
 def test_silk_render():
     """DFM-SLK：报告须展示丝印违规，indeterminate 须进待确认。"""
     inspect = {'dfmSilk': {
@@ -270,6 +292,7 @@ def main():
     test_diff_hash_order_sensitive()
     test_report_section_numbers_unique()
     test_verify_evidence_ref()
+    test_reason_non_string_rationale()
     test_silk_render()
     print('REPORT CHECKS PASSED (%d checks)' % CHECKS)
 

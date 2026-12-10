@@ -213,8 +213,11 @@ def render_changes(changes) -> str:
             target = ch.get("target") or {}
             ref = "%s: %s" % (target.get("kind", ""), target.get("ref", ""))
             # rationale/note 只作为「改版理由」附加，绝不让 diff 的字段覆盖权威执行能力说明。
+            # rationale 来自明文 diff，未经类型校验：数字 / 数组 / dict 都会
+            # 在字符串拼接时抛 TypeError（第三轮评审 P1）。先 truthy 判断再
+            # str() 归一，既保留原样文本也不让畸形输入打断报告生成。
             why = ch.get("rationale") or ch.get("note") or ""
-            reason = authoritative + ("；理由：" + why if why else "")
+            reason = authoritative + ("；理由：" + str(why) if why else "")
             out.append("<tr><td>%d</td><td><code>%s</code></td><td>%s</td>"
                        "<td><span class=\"%s\">%s</span></td><td>%s</td></tr>" % (
                            i, esc(ch.get("op")), esc(ref.strip(": ")),

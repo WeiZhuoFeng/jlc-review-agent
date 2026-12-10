@@ -563,3 +563,22 @@ lceda-pro session close --session <id> --destroy
 **最终验证**：七套全绿 schema 34 / state 28 / report 52 / apply 23 / silk 26 / cli 82 / plan 37；py_compile 通过；P2-4 修复经变异测试双向证明有效。
 
 **仍未做（边界不变）**：直接编辑 PCB 几何/丝印/板框仍受客户端 beta 写 API 所限；演示视频待本人录、DSH 自动加载待实测。DeepSeek 声明的评审环境限制（无 git/WSL、无 lceda-pro、CI 未在真实 Linux 跑过）如实保留。
+
+
+## 交接 12：DeepSeek 第三轮（收敛）复核后的收尾（2026-12-11）
+
+用户发回第三轮复核（7 张截图）。结论「**可交付，可以结题**」：P0=0，上轮全部 P1/P2 已修且经校验器/变异测试双向证明；仅指出 1 个本轮引入的 P1 与 2 个文档 P2。按「能做的全做」全部处理：
+
+**P1-1（report.py:217 非字符串 rationale 崩溃）**
+- 根因：`reason = authoritative + ("；理由：" + why if why else "")`，而 diff.json 是明文、`plan.build_changes` 不校验 rationale 类型；数字 / 数组 / dict 会一路传到报告渲染抛 TypeError，审批人看不到方案视图。
+- 修复：拼接前 `str(why)` 归一；`rationale` falsy 时仍回退 `note`，两者皆空不出现「理由：」前缀。report_checks 新增 10 条断言（4 种非字符串类型 + 回退 + 空值），52 → 62 项。
+- 变异验证：在内存中把修复行换回旧写法，`rationale=123` 确实抛 `TypeError: can only concatenate str (not "int") to str`，证明新断言有判别力、不是假绿。
+
+**P2（两份文档措辞纠偏）**
+- README:182 原称无客户端时 check「不会产出 inspect.json」→ 改为「仍会落一份 status-blocked 的 inspect.json（不是有效检查结果），plan 会拒绝它」；同段「CI 即跑这五步对应的回归」→ 改为「CI 覆盖 init/inspect/plan/approve 四步真实执行；log 只有 --help 用例」。顺带修正 :184「check/plan/log 不需要客户端」的不一致表述。
+- README:354 锚定模板里的 `$WORK` 全文未定义 → 模板新增 `WORK="/path/to/your/project"` 变量行，照抄即可用。
+- README/CI 中报告回归计数 52 → 62、七套合计同步 34/28/62/23/26/82/37；报告回归说明补「非字符串 rationale 不崩溃」。
+
+**最终验证**：七套全绿 schema 34 / state 28 / report 62 / apply 23 / silk 26 / cli 82 / plan 37。P1 修复经变异测试双向验证。
+
+**仍未做（边界不变）**：PCB 几何/丝印/板框直接编辑仍受客户端 beta 写 API 限制；演示视频待本人录制；DSH 自动加载待实测。评审方声明的环境限制（无 git/WSL、无 lceda-pro、CI 未在真实 Linux 跑过）继续如实保留。

@@ -30,7 +30,7 @@ jobs:
       - name: apply（白名单 + replacePart + decap，23 项）
         run: python tests/apply_checks.py
 
-      - name: report（HTML 报告渲染，52 项）
+      - name: report（HTML 报告渲染，62 项）
         run: python tests/report_checks.py
 
       - name: silk（DFM-SLK 丝印压焊盘，26 项）

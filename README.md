@@ -177,11 +177,11 @@ python jlc-review.py verify  --log <log.json> --project <工程> --out <证据�
 python jlc-review.py log     --log <log.json>                 # 只校验审批链，无需客户端
 ```
 
-顺序不能乱：`init`→`inspect` 建审批链起点，`check` 产出 `inspect.json`，`plan` 要读到已落盘的 inspect 状态才生成方案。若跳过 `init`/`inspect`，`plan` 会因日志不存在或末状态不对而拒绝（exit 1）。
+顺序不能乱：`init`→`inspect` 建审批链起点，`check` 尝试产出 `inspect.json`，`plan` 要读到已落盘的 inspect 状态才生成方案。若跳过 `init`/`inspect`，`plan` 会因日志不存在或末状态不对而拒绝（exit 1）。
 
-**哪几步需客户端（无 `lceda-pro` 时）**：`init / inspect / plan / approve / log` 五步纯本地可跑（CI 即跑这五步对应的回归）；`check / apply / verify` 三步需要嘉立创客户端会话——无客户端时 `check` 返回 `status-blocked`（`precheckFailed=['doctor']`），不会产出 `inspect.json`，`plan` 随之被拒。所以"八步闭环"在有客户端环境才完整；无客户端请先跑五步纯本地链路，或直接跑下方七套回归。**另注**：`inspect` 子命令只是把 `inspect` 状态写入审批链（`state.py append`），**真正的产品检查是 `check`**，别单跑 `inspect` 就以为查过板子。
+**哪几步需客户端（无 `lceda-pro` 时）**：`init / inspect / plan / approve / log` 五步纯本地可跑（CI 覆盖 `init / inspect / plan / approve` 四步的真实执行；`log` 只有 `--help` 用例，不做端到端执行）；`check / apply / verify` 三步需要嘉立创客户端会话——无客户端时 `check` 返回 `status-blocked`（`precheckFailed=['doctor']`），**仍会落一份 `status-blocked` 的 `inspect.json`（不是有效检查结果）**，`plan` 会拒绝它。所以"八步闭环"在有客户端环境才完整；无客户端请先跑五步纯本地链路，或直接跑下方七套回归。**另注**：`inspect` 子命令只是把 `inspect` 状态写入审批链（`state.py append`），**真正的产品检查是 `check`**，别单跑 `inspect` 就以为查过板子。
 
-> 外部审批锚定：`approve` 的 `--approval-source` 支持 `external-ticket`，配合下方「外部审批锚定」做法把哈希锚到 issue/commit；`check/plan/log` 不需要客户端，可任意环境运行。
+> 外部审批锚定：`approve` 的 `--approval-source` 支持 `external-ticket`，配合下方「外部审批锚定」做法把哈希锚到 issue/commit；`plan/log` 不需要客户端，可任意环境运行，`check` 无客户端时只能产出无效的 `status-blocked` 结果。
 
 **关于 `human:` 的边界**：`approve` 只校验 `--actor` 带 `human:` 前缀（格式约束），CLI 没有身份认证——能执行命令的人都能写 `human:任意名`。本门禁防的是"漏批 / 跳批"，**不防**有权访问文件系统者伪造批准；抗抵赖需配合下方外部锚定。
 
@@ -194,7 +194,7 @@ lceda-pro doctor        # 期望 ok:true / connected:true / versionMatch:true
 # 具体检查命令见「审查 Skill → 运行」，按你的工程路径替换参数
 python tests/schema_checks.py .review/decision-log.schema.json   # 34 项断言
 python tests/state_checks.py                                     # 28 项状态/门禁/环境上下文/时间戳用例
-python tests/report_checks.py                                    # 52 项报告回归断言
+python tests/report_checks.py                                    # 62 项报告回归断言
 python tests/apply_checks.py                                     # 23 项 apply 回归
 python tests/silk_checks.py                                      # 26 项 DFM-SLK 回归（无需客户端）
 python tests/cli_checks.py                                       # 82 项独立 CLI（路由/防后门/help/端到端）
@@ -351,6 +351,7 @@ A：要说清边界，避免夸大：`entryHash`/`prevHash` 是无密钥 SHA-256
 #    注意：LOG 必须是「停在 await_confirm、尚未批准」的日志；不要填仓库里
 #    tests/evidence/case3/decision-log.json——那是已走完 verify 的终态样例，
 #    拿它执行 step 1 会因「链上当前状态 verify 与 --from await_confirm 不符」被拒。
+WORK="/path/to/your/project"   # ← 改成你的工程目录（本模板不再依赖外部定义的 $WORK）
 LOG="$WORK/log.json"
 DH='sha256:把plan输出的diffHash填这里'
 
@@ -496,7 +497,7 @@ node scripts/eda.js run --dir <project>.eprj3 --file export.js --pcb --save
 - [x] 工程数据路线拍板（本地 `.eprj3`）
 - [x] 仓库脚手架与记录归档
 - [x] 只读检查器（规则引擎部分，含 DFM/交付物检查）
-- [x] 改版 diff 生成与审批状态机（7 状态 + 哈希链，七套自检 34/28/52/23/26/82/37 项全通过，CI 自动跑）
+- [x] 改版 diff 生成与审批状态机（7 状态 + 哈希链，七套自检 34/28/62/23/26/82/37 项全通过，CI 自动跑）
 - [x] 写入白名单与快照/回滚骨架
 - [x] ≥3 个可运行测试案例（真实工程实跑）
 - [ ] LLM 语义审查层（需求一致性判定）
@@ -545,7 +546,7 @@ tests/
 ├── case1.md ~ case4.md       # 四个可运行案例（case4 为 replacePart 实测）
 ├── schema_checks.py          # 审批链 schema 结构断言（34 项）
 ├── state_checks.py           # 状态机/门禁/环境上下文/时间戳 28 个正反用例
-├── report_checks.py          # 报告诚信/健壮性回归（52 项，含丝印渲染；执行能力分区断言在 plan_checks）
+├── report_checks.py          # 报告诚信/健壮性回归（62 项，含丝印渲染；执行能力分区断言在 plan_checks）
 ├── apply_checks.py           # apply 白名单/replacePart 回归（23 项）
 ├── silk_checks.py            # DFM-SLK 丝印检测回归（26 项，纯本地无客户端）
 ├── cli_checks.py             # 独立 CLI 路由/防后门/help/端到端（82 项）
@@ -619,7 +620,7 @@ python scripts/verify.py --log tests/evidence/decision-log.json \
 ```bash
 python tests/schema_checks.py .review/decision-log.schema.json   # 约束 schema 结构（34 项断言）
 python tests/state_checks.py                                     # 状态机/门禁/环境上下文/时间戳（28 项）
-python tests/report_checks.py                                    # 报告诚信/健壮性回归（52 项）
+python tests/report_checks.py                                    # 报告诚信/健壮性回归（62 项）
 python tests/apply_checks.py                                     # apply 白名单/replacePart 回归（23 项）
 python tests/silk_checks.py                                      # DFM-SLK 丝印检测回归（26 项，无需客户端）
 python tests/cli_checks.py                                       # 独立 CLI 路由/防后门/help/端到端（82 项）
@@ -629,7 +630,7 @@ python -m py_compile scripts/*.py jlc-review.py                   # 脚本语法
 
 `tests/schema_checks.py` 校验 `.review/decision-log.schema.json` 的关键约定：7 状态白名单、`rejected → plan`、`apply` 必带批准、`ts` 带时区、路径为仓库相对、`entryHash`/`prevHash` 哈希链。改动 schema 后应先跑它。
 
-`tests/report_checks.py` 把三轮独立评审发现的诚信/健壮性问题固化成断言：徽章 bool 上色、转录数字不得谎称"已按磁盘复核"、两种 `diskChanged` 结构的 size / `NO_CONNECT` 对齐、无扩展名截图降级、`collect_pending` 三类不确定来源、Windows 盘符路径的证据引用解析。改动 `report.py` / `verify.py` 后应先跑它。
+`tests/report_checks.py` 把三轮独立评审发现的诚信/健壮性问题固化成断言：徽章 bool 上色、转录数字不得谎称"已按磁盘复核"、两种 `diskChanged` 结构的 size / `NO_CONNECT` 对齐、无扩展名截图降级、`collect_pending` 三类不确定来源、Windows 盘符路径的证据引用解析、非字符串 `rationale` 不崩溃。改动 `report.py` / `verify.py` 后应先跑它。
 
 `tests/silk_checks.py` 把 DFM-SLK 实测踩坑固化成断言：按 FOOTPRINT 块隔离（不同封装同名图元不混算）、ARC 圆弧段跳过不误报、真实工程恰好 1 处真阳性、构造干净工程判 pass（非零非恒定）、不存在路径 `indeterminate`、阈值覆盖来源、无硬编码绝对路径。改动 `pcb_silk.py` 后应先跑它。
 
