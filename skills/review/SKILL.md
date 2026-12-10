@@ -62,6 +62,7 @@ description: >-
 | DRC | 客户端 `pcb_Drc.check`（布尔返回） | 本地 `drc.js` 的数字一律标 `advisory`，**不参与判定** |
 | 网表一致性 | `netcheck`（原理图 ↔ PCB 逐脚比对） | 与 DRC 是两件事，不得互相替代 |
 | DFM | `rules/dfm.json` 阈值 + 脚本判定 | 与 DRC 重叠处，以 DRC 为准 |
+| DFM-SLK 丝印压焊盘 | `scripts/pcb_silk.py`（只读解析 `.epcb2`，deterministic-script） | 封装内局部几何判定，阈值 `silkscreenToPad`；圆弧段跳过记账、旋转焊盘标注人工复核；结果落 `dfmSilk` 证据并附 sha256 |
 | 供应链 | `rules/supply-chain.json` 的快照数据 | 快照为空或未采集 → **输出"不可判定"**，不得推测 |
 | 叠层/阻抗 | `rules/stackup.json` 与工程叠层设置对照 | 缺数据 → **输出"不可判定"** |
 | 需求一致性 | 网表 + BOM + 需求描述（语义判定） | 必须给出所依据的原文片段 |

@@ -236,6 +236,25 @@ def test_verify_evidence_ref():
             os.remove(path)
 
 
+def test_silk_render():
+    """DFM-SLK：报告须展示丝印违规，indeterminate 须进待确认。"""
+    inspect = {'dfmSilk': {
+        'status': 'fail', 'threshold': 4, 'violationCount': 1,
+        'violations': [{'footprint': 'LED0603', 'silkId': 'e1', 'silkLayer': 3,
+                        'silkWidth': 6, 'padId': 'e3', 'padNum': '2',
+                        'distance': 0, 'required': 7}],
+    }}
+    out = r.render_silk(inspect)
+    check('<table>' in out, '丝印违规须渲染成表格')
+    check('LED0603' in out, '须显示违规封装名')
+    check('不通过' in out, 'status=fail 须显示不通过')
+    # 无 dfmSilk 时不渲染（兼容旧 inspect.json）
+    check(r.render_silk({}) == '', '旧报告无 dfmSilk 时不得渲染空节')
+    pend = r.collect_pending({'dfmSilk': {'status': 'indeterminate', 'note': '全圆弧'}},
+                             None, None, None)
+    check(any('丝印' in p['item'] for p in pend), '丝印 indeterminate 须进待确认')
+
+
 def main():
     test_badge_bool()
     test_reliability_wording()
@@ -250,6 +269,7 @@ def main():
     test_diff_hash_order_sensitive()
     test_report_section_numbers_unique()
     test_verify_evidence_ref()
+    test_silk_render()
     print('REPORT CHECKS PASSED (%d checks)' % CHECKS)
 
 

@@ -129,6 +129,31 @@ def render_findings(findings) -> str:
     return "\n".join(rows)
 
 
+def render_silk(inspect) -> str:
+    """DFM-SLK 丝印压焊盘：deterministic-script 判定展示。"""
+    silk = (inspect or {}).get("dfmSilk") or {}
+    if not silk or silk.get("status") in (None, "skipped"):
+        return ""
+    status = silk.get("status")
+    label = {"pass": "通过", "fail": "不通过", "indeterminate": "不可判定"}.get(status, status)
+    th = silk.get("threshold")
+    out = ['<p class="meta">丝印压焊盘（DFM-SLK，deterministic-script）：状态 %s，阈值 %s mil，命中 %s 处。</p>'
+           % (esc(label), esc(th), esc(silk.get("violationCount")))]
+    viols = silk.get("violations") or []
+    if viols:
+        out.append("<table><tr><th>封装</th><th>丝印</th><th>焊盘</th><th>距离/要求(mil)</th></tr>")
+        for v in viols:
+            out.append("<tr><td>%s</td><td>%s(L%s,w=%s)</td><td>%s(#%s)</td><td>%s / %s</td></tr>" % (
+                esc(v.get("footprint")), esc(v.get("silkId")), esc(v.get("silkLayer")),
+                esc(v.get("silkWidth")), esc(v.get("padId")), esc(v.get("padNum")),
+                esc(v.get("distance")), esc(v.get("required"))))
+        out.append("</table>")
+    notes = silk.get("notes") or []
+    for n in notes:
+        out.append('<p class="muted">%s</p>' % esc(n))
+    return "\n".join(out)
+
+
 def render_changes(changes) -> str:
     if not changes:
         return '<p class="muted">未提供 diff.json，无改版方案可展示。</p>'
@@ -266,6 +291,16 @@ def collect_pending(inspect, diff, verify, rules_dir) -> list:
             "why": "状态为 %s，无法给出确定结论" % (cd.get("status") or "未提供"),
             "fix": "确认 lceda-pro 已安装且客户端已登录；运行 lceda-pro doctor，"
                    "三项（ok / connected / versionMatch）全绿后重跑 inspect。",
+        })
+
+    silk = (inspect or {}).get("dfmSilk") or {}
+    if silk.get("status") == "indeterminate":
+        pending.append({
+            "item": "丝印压焊盘判定（DFM-SLK）",
+            "why": "本地丝印检测为 indeterminate：%s"
+                   % (silk.get("note") or "无可判定几何（全圆弧/无适用封装/无 .epcb2）"),
+            "fix": "确认工程含 .epcb2 且有同时具备丝印直线段与焊盘的封装；"
+                   "圆弧段与旋转焊盘需人工复核。可用 python scripts/pcb_silk.py --json 单独查看。",
         })
 
     local_drc = (inspect or {}).get("localDrc") or {}
@@ -414,6 +449,7 @@ def build_html(inspect, diff, verify, log, pending, sources, apply_summary=None,
         "<h2>二、发现的问题</h2>",
         '<p class="meta">交付物类发现：</p>',
         render_findings((inspect or {}).get("deliverables", {}).get("findings")),
+        render_silk(inspect),
         '<p class="meta">客户端 DRC 类别数：%s</p>' % esc(cd.get("categoryCount")),
     ]
 

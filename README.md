@@ -166,7 +166,9 @@ lceda-pro doctor        # 期望 ok:true / connected:true / versionMatch:true
 # 具体检查命令见「审查 Skill → 运行」，按你的工程路径替换参数
 python tests/schema_checks.py .review/decision-log.schema.json   # 30 项断言
 python tests/state_checks.py                                     # 19 项状态与门禁用例
-python tests/report_checks.py                                    # 46 项报告回归断言
+python tests/report_checks.py                                    # 51 项报告回归断言
+python tests/apply_checks.py                                     # 23 项 apply 回归
+python tests/silk_checks.py                                      # 25 项 DFM-SLK 回归（无需客户端）
 ```
 
 ### 两个必读说明
@@ -186,6 +188,7 @@ python tests/report_checks.py                                    # 46 项报告�
 | ✅ 能改（非 EDA 写入） | `deliverable.rename` | 已实现 | 交付物改名；限工程根目录内、不覆盖已有文件 |
 | ✅ 能改（实测落盘） | `sch.replacePart` | **已实测**（2026-12-10） | 用 `sch_SourcePrimitiveComponent.replace` 换器件；**`libraryUuid` + `name` 必须由提案人工提供**，agent/LLM 不得自选料号；内部容差判定拒绝时返回 `REPLACE_REJECTED` 且工程零改动 |
 | ⚠️ 只能报（建议+定位） | `sch.addDecap` | **只出建议** | `scripts/decap.py` 分析网表，报出缺去耦的电源引脚并给放置建议；**不调用 `add`**（会改 Unique ID、破坏与 PCB 关联） |
+| ✅ 能报（确定性判定，只读） | `DFM-SLK` 丝印压焊盘 | **已实现并实测**（2026-12-10） | `scripts/pcb_silk.py` 解析 `.epcb2` 封装局部几何，判定丝印是否压焊盘；`deterministic-script`，按 `rules/dfm.json` 的 `silkscreenToPad` 阈值；**纯只读，不改工程**；圆弧段不猜测、跳过并记账，宁可漏报不误报 |
 | ⚠️ 只能报（占位） | `sch.fixNetLabel`、`pcb.silkAvoid`、`pcb.edgeFit`、`pcb.keepout` | 未实现 | 走到会拒绝执行并回滚、记 `aborted`，**不假装成功** |
 | ⛔ 直接拒 | 白名单外的一切操作 | 拒绝 | `plan.py` 的 `OPS` 与 `apply.py` 的 `ALLOWED_OPS` 双重白名单；无 `--force` / `--yes` / `--skip-approve` 后门 |
 
@@ -196,7 +199,8 @@ python tests/report_checks.py                                    # 46 项报告�
 | `sch.replacePart` | ✅ 已能改（受限，已实测） | 提案提供 `libraryUuid`+`name` | 本机实测通过（见 `tests/case4.md`）：成功 R1→10K 落盘、失败 `REPLACE_REJECTED` 零改动 |
 | `sch.addDecap` | ⚠️ 建议 → ✅ 半自动 | `add` 的 Unique ID 与 PCB 关联方案 | 先做建议（已完成），再评估 `add` 的关联修复 |
 | `sch.fixNetLabel` | ⚠️ 占位 → ✅ | 网络重命名的跨页引用一致性 | 未排期 |
-| `pcb.silkAvoid` / `pcb.edgeFit` / `pcb.keepout` | ⚠️ 占位 → ✅ | 几何计算 + 可回滚的 PCB 局部写入 | 未排期 |
+| `DFM-SLK` 丝印压焊盘检测 | ✅ 已能报（只读，已实测） | 判定已落地；自动改丝印仍受客户端 beta API 所限 | `scripts/pcb_silk.py` 已交付，见 `tests/silk_checks.py` |
+| `pcb.silkAvoid` / `pcb.edgeFit` / `pcb.keepout` | ⚠️ 占位 → ✅ | 几何计算 + 可回滚的 PCB 局部写入 | 自动改仍未排期（需官方修复 beta 写 API） |
 | 供应链候选料号推荐 | — | **先采集 `rules/supply-chain.json` 快照** | 数据为空前不做推荐 |
 
 > 原则：**每一步都先"能报"再"能改"，且始终保留人工审批**；未实测的能力一律标 ⚠️，不提前写成 ✅。
@@ -206,7 +210,7 @@ python tests/report_checks.py                                    # 46 项报告�
 | 维度 | 能改 | 只能报 | 缺数据时的行为 |
 |---|---|---|---|
 | DRC | 经 `importChanges` 消除网表类错误 | 间距、丝印等类别名 | `determinate`，只认客户端布尔判定 |
-| DFM | — | 间距 / 线宽 / 板边 / 钻孔 / 丝印 | 按 `rules/dfm.json` 阈值判定 |
+| DFM | — | 间距 / 线宽 / 板边 / 钻孔 / **丝印压焊盘（DFM-SLK，已实装确定性判定）** | 按 `rules/dfm.json` 阈值判定；缺几何或无适用封装则 `indeterminate` |
 | 供应链 | — | 可贴片性 | `indeterminate` + 附采集指引，不猜 C 号 |
 | 叠层 / 阻抗 | — | 与目标值对照 | `indeterminate`，需工程先声明叠层 |
 | 需求一致性 | — | 语义层 | 框架就绪，LLM 语义审查层未实装 |
@@ -235,6 +239,18 @@ python scripts/report.py --inspect tests/evidence/quickstart/inspect.json \
 ```
 
 想看"人工批准 → 真实改版 → 复验归零"的完整链，按 [case3](tests/case3.md) 一步步跑。
+
+**单独跑丝印压焊盘检测（DFM-SLK，不用客户端、不联网、不改工程）**：
+
+```bash
+python scripts/pcb_silk.py --project <你的工程>.eprj3 --json
+# 阈值默认取 rules/dfm.json 的 silkscreenToPad=4 mil；可 --threshold 6 覆盖
+# 结果 status: pass / fail / indeterminate；violations 列出封装、丝印、焊盘与距离
+```
+
+`check_project.py` 默认会把它采集为 `inspect.json` 的 `dfmSilk` 字段（附证据 sha256），
+加 `--no-silk` 可跳过。判定基于封装局部坐标（刚体变换不变），按 FOOTPRINT 块隔离；
+圆弧段因公开文档未定义参数而跳过并记账——宁可漏报，不误报。
 
 ## FAQ
 
@@ -351,7 +367,7 @@ node scripts/eda.js run --dir <project>.eprj3 --file export.js --pcb --save
 - [x] 工程数据路线拍板（本地 `.eprj3`）
 - [x] 仓库脚手架与记录归档
 - [x] 只读检查器（规则引擎部分，含 DFM/交付物检查）
-- [x] 改版 diff 生成与审批状态机（7 状态 + 哈希链，30/19/46 项自检通过）
+- [x] 改版 diff 生成与审批状态机（7 状态 + 哈希链，30/19/51/23/25 项五层自检通过）
 - [x] 写入白名单与快照/回滚骨架
 - [x] ≥3 个可运行测试案例（真实工程实跑）
 - [ ] LLM 语义审查层（需求一致性判定）
@@ -393,13 +409,16 @@ scripts/
 ├── apply.py                  # apply：白名单 + 快照 + 回滚
 ├── verify.py                 # verify：客户端 DRC 复验（判定字段先算再落盘）
 ├── eda_cli.py                # lceda-pro CLI 通道：DRC 采集与 doctor 口径
+├── pcb_silk.py               # DFM-SLK：只读解析 .epcb2，丝印压焊盘确定性判定（可独立运行）
 ├── report.py                 # 证据 JSON → 单页 HTML 报告（只读，含待确认+审批时间线）
 └── _drc_probe.js             # 客户端 DRC 探测（供 eda.js run 执行）
 tests/
 ├── case1.md ~ case3.md       # 三个可运行案例
 ├── schema_checks.py          # 审批链 schema 结构断言（30 项）
 ├── state_checks.py           # 状态机与门禁 19 个正反用例
-├── report_checks.py          # 报告诚信/健壮性回归（46 项）
+├── report_checks.py          # 报告诚信/健壮性回归（51 项，含丝印渲染）
+├── apply_checks.py           # apply 白名单/replacePart 回归（23 项）
+├── silk_checks.py            # DFM-SLK 丝印检测回归（25 项，纯本地无客户端）
 └── evidence/                 # 运行证据（含成功链与各轮失败归档，JSON 文本）
 ```
 
@@ -469,13 +488,17 @@ python scripts/verify.py --log tests/evidence/decision-log.json \
 ```bash
 python tests/schema_checks.py .review/decision-log.schema.json   # 约束 schema 结构（30 项断言）
 python tests/state_checks.py                                     # 状态机与门禁正反用例（19 项）
-python tests/report_checks.py                                    # 报告诚信/健壮性回归（46 项）
+python tests/report_checks.py                                    # 报告诚信/健壮性回归（51 项）
+python tests/apply_checks.py                                     # apply 白名单/replacePart 回归（23 项）
+python tests/silk_checks.py                                      # DFM-SLK 丝印检测回归（25 项，无需客户端）
 python -m py_compile scripts/*.py                                # 脚本语法（bash/Git Bash；PowerShell 不展开 *，需 python -m py_compile scripts\apply.py scripts\report.py ...）
 ```
 
 `tests/schema_checks.py` 校验 `.review/decision-log.schema.json` 的关键约定：7 状态白名单、`rejected → plan`、`apply` 必带批准、`ts` 带时区、路径为仓库相对、`entryHash`/`prevHash` 哈希链。改动 schema 后应先跑它。
 
 `tests/report_checks.py` 把三轮独立评审发现的诚信/健壮性问题固化成断言：徽章 bool 上色、转录数字不得谎称"已按磁盘复核"、两种 `diskChanged` 结构的 size / `NO_CONNECT` 对齐、无扩展名截图降级、`collect_pending` 三类不确定来源、Windows 盘符路径的证据引用解析。改动 `report.py` / `verify.py` 后应先跑它。
+
+`tests/silk_checks.py` 把 DFM-SLK 实测踩坑固化成断言：按 FOOTPRINT 块隔离（不同封装同名图元不混算）、ARC 圆弧段跳过不误报、真实工程恰好 1 处真阳性、构造干净工程判 pass（非零非恒定）、不存在路径 `indeterminate`、阈值覆盖来源、无硬编码绝对路径。改动 `pcb_silk.py` 后应先跑它。
 
 ### 证据与记录
 

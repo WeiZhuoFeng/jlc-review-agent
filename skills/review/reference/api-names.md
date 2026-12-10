@@ -198,3 +198,23 @@ const details = await eda.pcb_Drc.check(true, false, true);
 | `scripts/eda.js` | 客户端桥：`doctor` / `netlist` / `sch-drc` / `screenshot` / `pour` / `route` / `run` | `run` 可执行自定义 JS |
 | `scripts/drc.js` | 本地 AABB 近似 DRC | **advisory only** |
 | `scripts/netcheck.js` | 原理图 ↔ PCB 网表比对 | 判定用 |
+
+---
+
+## 七、本地 `.epcb2` 文件格式（只读几何判定的坐标基础）
+
+`scripts/pcb_silk.py` 直接解析 `.epcb2` 做丝印压焊盘判定，不调用客户端。以下结构经
+2026-12-10 在真实工程上逐行核对，改动解析逻辑前必读：
+
+| 事实 | 内容 |
+|---|---|
+| 行格式 | 每行是 `{"head"}||{"attr"}` 的 JSON 串，段间 `||` 分隔，用 `json.loads` 逐段解析；解析失败段忽略 |
+| 文档分块 | 以 `{"type":"DOCHEAD"}` 开头切块，其 `attr.docType` 为 `FOOTPRINT` / `DEVICE` / `PCB`。**一个工程内同名图元 id 会在不同块重复**（如 `e1` 出现 4 次），判定必须按块隔离，绝不跨块混算——早期原型的 41 处假阳性就是这么来的 |
+| FOOTPRINT 块 | `attr.uuid` 是封装 uuid；`ATTR(key=Footprint)` 是封装名；`PAD` 带局部 `centerX/centerY/defaultPad.width/height/padAngle`；丝印是 `POLY(layerId 3 顶 / 4 底, path, width)`。`ATTR(key=Designator/Footprint)` 的 `x/y` 为 null（位号位置由组件决定），不做几何判定 |
+| `POLY.path` 命令式 | `[x1,y1,"L",x2,y2,...]` 直线；`[x1,y1,"ARC",<参数>,x2,y2]` 圆弧。**ARC 参数语义未公开**，解析器跳过弧段并计数，不得把参数当坐标（否则制造假阳性） |
+| 组件实例 | PCB 区 `COMPONENT` 带绝对 `x/y/angle`，`attrs.DeviceName` 是含 `uuid` 的 JSON 串（DEVICE uuid） |
+| 引用链 | `COMPONENT.DeviceName.uuid` → `DEVICE` 块 → `META.attributes.Footprint`（FOOTPRINT uuid）→ FOOTPRINT 块局部几何。组件↔焊盘绑定在 `PAD_NET`：`id=["PAD_NET",<组件ID>,<引脚号>,<焊盘局部id>]` |
+| **坐标不变性（关键）** | 丝印压焊盘是**封装内部**的相对关系，组件的平移/旋转不改变它，因此**直接在封装局部坐标判定即可，无需 COMPONENT 绝对坐标变换**。早期"必须做坐标变换否则不可靠"的判断是误判，已在 2026-12-10 纠正 |
+| 单位 | 几何数值单位为 mil；阈值取 `rules/dfm.json` 的 `silkscreenToPad`（默认 4 mil） |
+| 保守边界 | `padAngle≠0` 的旋转焊盘用 AABB 外接矩形会偏保守、可能误报，结果里以 `rotatedPads` 标注需人工复核；全圆弧丝印的适用封装判 `indeterminate`，不判 pass |
+

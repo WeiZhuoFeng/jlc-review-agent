@@ -224,6 +224,10 @@ def main(argv=None) -> int:
     p.add_argument('--client', default=None, help='lceda-pro 可执行文件路径')
     p.add_argument('--node', default=None, help='node 可执行文件路径（运行 eda.js）')
     p.add_argument('--design', default=None, help='design.json 路径；本地 DRC 用它取工程自身规则')
+    p.add_argument('--rules', default=os.path.join(REPO_ROOT, 'rules', 'dfm.json'),
+                   help='DFM 规则文件（DFM-SLK 阈值来源）')
+    p.add_argument('--no-silk', action='store_true',
+                   help='跳过本地丝印压焊盘检测（DFM-SLK）；默认开启，纯只读')
     p.add_argument('--json', action='store_true', help='只输出 JSON')
     p.add_argument('--netlist', default=None,
                    help='可选：网表 JSON（{"parts":[{"designator","device","pins":{...}}]}）；'
@@ -262,6 +266,28 @@ def main(argv=None) -> int:
                                                  resolve_node(args.node))
     result['localDrc'] = collect_local_drc(project, args.bridge, out_dir,
                                            resolve_node(args.node), args.design)
+
+    # 本地丝印压焊盘（DFM-SLK，deterministic-script）：只读解析 .epcb2，
+    # 按封装局部坐标判定，不调用客户端、不改工程。独立字段，不覆盖客户端 DRC 的顶层判定口径。
+    if args.no_silk:
+        result['dfmSilk'] = {'status': 'skipped', 'reason': 'disabled-by-flag',
+                             'decision': 'deterministic-script'}
+    else:
+        import pcb_silk  # 局部导入：独立脚本，无第三方依赖
+        try:
+            silk_res = pcb_silk.detect(project, args.rules)
+            # 落盘证据
+            silk_path = os.path.join(out_dir, 'dfm-silk.json')
+            with open(silk_path, 'w', encoding='utf-8') as f:
+                json.dump(silk_res, f, ensure_ascii=False, indent=2)
+                f.write('\n')
+            silk_res['raw'] = rel(silk_path)
+            silk_res['evidenceSha256'] = sha256_file(silk_path)
+            result['dfmSilk'] = silk_res
+        except Exception as exc:  # noqa: BLE001 — 检测失败不阻断主流程，记 indeterminate
+            result['dfmSilk'] = {'status': 'indeterminate', 'decision': 'deterministic-script',
+                                 'error': str(exc), 'note': '本地丝印检测异常，不默认通过'}
+
     result['deliverables'] = collect_deliverables(project)
 
     # 可选的去耦建议（只报不改，不参与 status 判定）

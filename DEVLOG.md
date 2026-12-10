@@ -441,3 +441,31 @@ lceda-pro session close --session <id> --destroy
 **文档诚信**：实测后把 README/api-names/case4 里所有"待实测/未实测"改为"已实测落盘"并填真实数字；没有把未跑的完整 state 审批链谎称跑过（case4.md 明确边界）。
 
 **教训**：判断"能不能实装"必须查客户端真实 API 清单（`lceda-pro doc api`），不能只看项目已有的 api-names.md——它会滞后。之前漏记 replace 导致误判。
+
+
+## 交接 08：DFM-SLK 丝印压焊盘确定性检测落地（2026-12-10）
+
+用户"请继续完成未完成的任务"。真正悬而未决的是用户反复提的 PCB 几何/丝印能力——此前因判断"本地 `.epcb2` 坐标变换不可靠"而撤回。本轮决定不放过硬做，而是把坐标链彻底查清，结论是**此前判断为误判**，丝印压焊盘（DFM-SLK，`rules/dfm.json` 里本就标 `deterministic-script`）可以可靠实现。
+
+**关键发现（纠正误判）**
+- `.epcb2` 是行式 `{"head"}||{"attr"}`，按 `DOCHEAD` 切块，每块 `docType` 为 FOOTPRINT/DEVICE/PCB。
+- 组件↔焊盘绑定是文件内权威数据：`PAD_NET.id=["PAD_NET",组件ID,引脚号,焊盘局部id]`，不是命名规律猜测。
+- 引用链：`COMPONENT.DeviceName.uuid` → DEVICE 块 `META.attributes.Footprint` → FOOTPRINT 块局部几何。
+- **丝印压焊盘是封装内部相对关系，组件平移/旋转不改变它，直接在封装局部坐标判定即可，无需绝对坐标变换**。此前"41 处假阳性"的真正原因是把不同 FOOTPRINT 块里同名图元（`e1` 重复 4 次）混在一起比——不是坐标系问题。
+- 单位 = mil，与 `dfm.json` 的 `silkscreenToPad=4` 对齐。
+
+**实现（scripts/pcb_silk.py，纯标准库、只读）**
+- 按 FOOTPRINT 块隔离解析 PAD 与 layer 3/4 丝印 POLY；线段到焊盘矩形最短距离 + 丝印半宽 < 阈值 → 违规。
+- `POLY.path` 有 `"L"` 与 `"ARC"` 两种命令。首次跑仍报 3 处，深挖发现 ARC 后是未公开的弧参数，我的解析器把 `-90` 当坐标 → C0603 两处假阳性。修正为跳过 ARC 并计数记账（宁可漏报不误报），剩 1 处。
+- 边界诚信：全圆弧丝印的适用封装判 `indeterminate` 不判 pass；旋转焊盘 `padAngle≠0` 用 AABB 偏保守，标注 `rotatedPads` 需人工复核；无 .epcb2 / 无适用封装一律 `indeterminate`，不默认通过。
+- 接入 `check_project.py` 为 `dfmSilk` 字段（附证据 sha256），默认开启、`--no-silk` 可跳过；不覆盖客户端 DRC 的顶层判定口径，避免回归。
+
+**验证**
+- 真实 case5：阈值 4 mil 下恰好 1 处真阳性（LED0603 丝印竖线 x=-19.69 压在左焊盘 x∈[-47.8,-14.4] 内约 5.3 mil）；41→1，假阳性消除。
+- 构造干净工程（把该丝印线移到 x=-60）判 pass、0 违规——证明非零非恒定，真在做几何判定。
+-  ARC 单元、阈值覆盖、不存在路径降级、无硬编码路径等共 25 项回归（`tests/silk_checks.py`）全绿。
+- 端到端：带客户端跑 `check_project.py`，`inspect.json` 的 `dfmSilk` 字段 status=fail/violations=1/decision=deterministic-script，raw 证据与 sha256 齐备。
+- 五层自检：schema 30 / state 19 / report 51（新增 5 项丝印渲染断言）/ apply 23 / silk 25 全绿。
+- 报告层 `report.py` 增 `render_silk()`，把 `dfmSilk` 的违规表格与 indeterminate 待确认呈现出来；旧报告无该字段时不渲染空节。
+
+**边界（诚信）**：本次落地的是"能报"（确定性只读判定），不是用户最初想要的"直接在 PCB 上编辑几何/丝印/板框"——后者仍受客户端 beta 写 API（`pcb_PrimitiveString.create/modify` 崩溃）所限，未改。自动避让（`pcb.silkAvoid` 等）仍为占位。
