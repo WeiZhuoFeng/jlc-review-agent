@@ -1,0 +1,325 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+report.py — 把审查证据渲染成单页 HTML 报告
+
+输入（全部可选，缺哪项就在报告里标"未提供"）：
+  --inspect     inspect.json
+  --diff        diff.json
+  --verify      verify.json
+  --log         decision-log.json
+  --rules-dir   rules/ 目录（用于生成"待人工确认"区块的补数据指引）
+
+输出：
+  --out         report.html
+
+设计约束：
+  1. 只读证据，不改工程、不调客户端——报告本身不产生任何审查结论。
+  2. 纯 Python 标准库；HTML 内联 CSS，不依赖 CDN，离线可打开。
+  3. 所有动态文本做 HTML 转义，避免证据里的路径/字符破坏页面。
+  4. indeterminate 单独成区块，明确"缺什么数据、怎么补"，不与失败混为一谈。
+     这正是本项目"诚实优先"的产品化表达。
+"""
+
+from __future__ import annotations
+
+import argparse
+import html
+import json
+import os
+from datetime import datetime
+
+CSS = """
+<style>
+:root { color-scheme: light; }
+body { margin: 32px auto; max-width: 900px; padding: 0 20px;
+  font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+  color: #1f2328; line-height: 1.65; font-size: 14px; }
+h1 { font-size: 22px; font-weight: 600; margin: 0 0 4px; }
+h2 { font-size: 16px; font-weight: 600; margin: 28px 0 10px;
+  border-bottom: 1px solid #d8dee4; padding-bottom: 6px; }
+h3 { font-size: 14px; font-weight: 600; margin: 16px 0 6px; }
+.meta { color: #57606a; font-size: 12px; }
+.badge { display: inline-block; padding: 1px 9px; border-radius: 10px;
+  font-size: 12px; font-weight: 600; margin-right: 8px; }
+.badge.ok { background: #dafbe1; color: #1a7f37; }
+.badge.bad { background: #ffebe9; color: #cf222e; }
+.badge.warn { background: #fff8c5; color: #9a6700; }
+.badge.muted { background: #eef1f4; color: #57606a; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0; }
+th, td { border: 1px solid #d8dee4; padding: 7px 10px; text-align: left;
+  vertical-align: top; font-size: 13px; }
+th { background: #f6f8fa; font-weight: 600; }
+code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px;
+  background: #f6f8fa; padding: 1px 5px; border-radius: 4px; }
+.timeline { border-left: 2px solid #d8dee4; margin: 10px 0 0 8px; padding-left: 18px; }
+.event { position: relative; margin-bottom: 16px; }
+.event:before { content: ""; position: absolute; left: -25px; top: 5px;
+  width: 10px; height: 10px; border-radius: 50%; background: #0969da;
+  border: 2px solid #fff; box-shadow: 0 0 0 1px #0969da; }
+.event .line { font-size: 13px; }
+.event .small { color: #57606a; font-size: 12px; }
+.note { background: #f6f8fa; border-left: 3px solid #0969da;
+  padding: 10px 14px; margin: 10px 0; }
+.warnbox { background: #fff8c5; border-left: 3px solid #9a6700;
+  padding: 10px 14px; margin: 10px 0; }
+.muted { color: #57606a; }
+ul { margin: 6px 0; padding-left: 22px; }
+footer { margin-top: 32px; padding-top: 12px; border-top: 1px solid #d8dee4;
+  color: #57606a; font-size: 12px; }
+</style>
+"""
+
+
+def esc(value) -> str:
+    """HTML 转义；None 渲染为空串。"""
+    if value is None:
+        return ""
+    return html.escape(str(value), quote=True)
+
+
+def load_json(path: str | None):
+    if not path:
+        return None
+    if not os.path.isfile(path):
+        raise FileNotFoundError(path)
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def badge(status, label=None) -> str:
+    text = label if label is not None else (status if status is not None else "未提供")
+    key = str(status).lower() if status is not None else ""
+    cls = "ok" if key in ("pass", "passed", "determinate", "collected", "checked") else \
+          "bad" if key in ("fail", "failed", "aborted", "rejected", "blocked") else \
+          "warn" if key in ("indeterminate", "not-collected", "semi-deterministic") else \
+          "muted"
+    return '<span class="badge %s">%s</span>' % (cls, esc(text))
+
+
+def short_hash(value, n=12) -> str:
+    if not value:
+        return ""
+    text = str(value)
+    return text if len(text) <= n else text[:n] + "…"
+
+
+def render_findings(findings) -> str:
+    if not findings:
+        return '<p class="muted">检查器未给出交付物类发现。</p>'
+    rows = []
+    for item in findings:
+        if isinstance(item, dict):
+            cells = "".join("<td>%s</td>" % esc(v) for v in item.values())
+            head = "".join("<th>%s</th>" % esc(k) for k in item.keys())
+            rows.append("<table><tr>%s</tr><tr>%s</tr></table>" % (head, cells))
+        else:
+            rows.append("<p>%s</p>" % esc(item))
+    return "\n".join(rows)
+
+
+def render_changes(changes) -> str:
+    if not changes:
+        return '<p class="muted">未提供 diff.json，无改版方案可展示。</p>'
+    out = ["<table><tr><th>#</th><th>操作</th><th>目标</th><th>依据</th></tr>"]
+    for i, ch in enumerate(changes, 1):
+        target = ch.get("target") or {}
+        ref = "%s: %s" % (target.get("kind", ""), target.get("ref", ""))
+        out.append("<tr><td>%d</td><td><code>%s</code></td><td>%s</td><td>%s</td></tr>" % (
+            i, esc(ch.get("op")), esc(ref.strip(": ")),
+            esc(ch.get("rationale") or ch.get("note"))))
+    out.append("</table>")
+    return "\n".join(out)
+
+
+def collect_pending(inspect, rules_dir) -> list:
+    """汇总所有 indeterminate / 缺数据的项，附补数据指引。"""
+    pending = []
+
+    cd = (inspect or {}).get("clientDrc") or {}
+    if cd.get("status") != "determinate":
+        pending.append({
+            "item": "客户端 DRC 判定",
+            "why": "状态为 %s，无法给出确定结论" % (cd.get("status") or "未提供"),
+            "fix": "确认 lceda-pro 已安装且客户端已登录；运行 lceda-pro doctor，"
+                   "三项（ok / connected / versionMatch）全绿后重跑 inspect。",
+        })
+
+    local_drc = (inspect or {}).get("localDrc") or {}
+    if local_drc.get("status") in ("collected", "determinate"):
+        pending.append({
+            "item": "本地 DRC 数字",
+            "why": "本地 AABB 近似结果标记为 %s，按规则不参与判定" % local_drc.get("status"),
+            "fix": "仅作线索使用；最终判定以客户端 pcb_Drc.check(true,false,false) 的布尔值为准。",
+        })
+
+    if rules_dir:
+        supply = load_json(os.path.join(rules_dir, "supply-chain.json")) or {}
+        snap = supply.get("snapshot") or {}
+        if snap.get("status") == "not-collected" or not snap.get("parts"):
+            pending.append({
+                "item": "供应链可贴片性",
+                "why": "snapshot.status=%s、parts 为空，没有真实料号，任何结论都是猜测"
+                       % snap.get("status", "未提供"),
+                "fix": "按 rules/supply-chain.json 的 collectionProtocol 采集真实 C 号与库存，"
+                       "写入 snapshot 并注明渠道与时间后重跑。",
+            })
+        stack = load_json(os.path.join(rules_dir, "stackup.json")) or {}
+        if stack.get("decision") == "semi-deterministic":
+            pending.append({
+                "item": "叠层 / 阻抗",
+                "why": "属半确定判定：工程未声明叠层参数时不可与默认目标比较",
+                "fix": "在工程中声明叠层数、板材、厚度与阻抗目标，再按 rules/stackup.json 对照。",
+            })
+
+    return pending
+
+
+def render_pending(pending) -> str:
+    if not pending:
+        return '<p class="muted">本次没有待人工确认项。</p>'
+    out = ['<div class="note">这些项<strong>不是失败</strong>，而是缺少判定所需的数据或通道。'
+           '按本项目约定，缺数据时如实报 "indeterminate" 而不是猜测。</div>']
+    out.append("<table><tr><th>待确认项</th><th>为什么无法判定</th><th>怎么补数据</th></tr>")
+    for p in pending:
+        out.append("<tr><td>%s</td><td>%s</td><td>%s</td></tr>" % (
+            esc(p["item"]), esc(p["why"]), esc(p["fix"])))
+    out.append("</table>")
+    return "\n".join(out)
+
+
+def render_timeline(log) -> str:
+    if not log:
+        return '<p class="muted">未提供 decision-log.json，无审批链可展示。</p>'
+    entries = log.get("entries") or []
+    if not entries:
+        return '<p class="muted">审批链为空。</p>'
+    out = ['<div class="timeline">']
+    for e in entries:
+        actor = e.get("actor") or ""
+        who = badge("ok" if str(actor).startswith("human") else "muted", actor)
+        out.append('<div class="event"><div class="line">'
+                   '<code>#%s</code> %s &larr; %s &nbsp; %s</div>' % (
+                       esc(e.get("seq")), esc(e.get("state")),
+                       esc(e.get("fromState") or "—"), who))
+        bits = []
+        if e.get("note"):
+            bits.append(esc(e["note"]))
+        if e.get("approvedBy"):
+            bits.append("批准人 <code>%s</code>" % esc(e["approvedBy"]))
+        if e.get("diffHash"):
+            bits.append("diffHash <code title=\"%s\">%s</code>" % (
+                esc(e["diffHash"]), esc(short_hash(e["diffHash"]))))
+        bits.append("entryHash <code title=\"%s\">%s</code>" % (
+            esc(e.get("entryHash")), esc(short_hash(e.get("entryHash")))))
+        bits.append("prevHash <code title=\"%s\">%s</code>" % (
+            esc(e.get("prevHash")), esc(short_hash(e.get("prevHash")))))
+        bits.append(esc(e.get("ts")))
+        out.append('<div class="small">%s</div>' % " &nbsp;·&nbsp; ".join(bits))
+        out.append("</div>")
+    out.append("</div>")
+    out.append('<p class="meta">哈希链完整性请用 <code>python scripts/state.py check --log &lt;log&gt;</code> 独立校验；'
+               '本报告只负责展示，不替代校验。</p>')
+    return "\n".join(out)
+
+
+def build_html(inspect, diff, verify, log, pending, sources) -> str:
+    project = (inspect or {}).get("project") or (log or {}).get("project", {}).get("path") or "未提供"
+    cd = (inspect or {}).get("clientDrc") or {}
+    vd = ((verify or {}).get("clientDrc") or {})
+    generated = datetime.now().astimezone().isoformat(timespec="seconds")
+
+    head = [
+        "<!DOCTYPE html>", '<html lang="zh-CN">', "<head>",
+        '<meta charset="utf-8">',
+        '<meta name="viewport" content="width=device-width,initial-scale=1">',
+        "<title>硬件设计审查报告</title>", CSS, "</head>", "<body>",
+        "<h1>硬件设计审查报告</h1>",
+        '<div class="meta">工程：%s &nbsp;·&nbsp; 生成时间：%s</div>' % (esc(project), esc(generated)),
+    ]
+
+    overview = [
+        "<h2>一、总览</h2>", "<table>",
+        "<tr><th>阶段</th><th>状态</th><th>说明</th></tr>",
+        "<tr><td>检查 inspect</td><td>%s</td><td>%s</td></tr>" % (
+            badge((inspect or {}).get("status"), (inspect or {}).get("status") or "未提供"),
+            esc((inspect or {}).get("precheckFailed") or "—")),
+        "<tr><td>客户端 DRC（改前）</td><td>%s</td><td>%s</td></tr>" % (
+            badge(cd.get("status"), cd.get("status") or "未提供"),
+            esc(", ".join(cd.get("categories") or []) or cd.get("channel") or "—")),
+        "<tr><td>复验 verify（改后）</td><td>%s</td><td>%s</td></tr>" % (
+            badge(vd.get("passed"), "passed:true" if vd.get("passed") is True else
+                  ("passed:false" if vd.get("passed") is False else "未提供")),
+            esc((verify or {}).get("channel") or "—")),
+        "<tr><td>方案哈希 diffHash</td><td colspan=\"2\"><code>%s</code></td></tr>" % (
+            esc((diff or {}).get("diffHash") or "未提供")),
+        "</table>",
+    ]
+
+    findings = [
+        "<h2>二、发现的问题</h2>",
+        '<p class="meta">交付物类发现：</p>',
+        render_findings((inspect or {}).get("deliverables", {}).get("findings")),
+        '<p class="meta">客户端 DRC 类别数：%s</p>' % esc(cd.get("categoryCount")),
+    ]
+
+    changes = ["<h2>三、改版方案</h2>", render_changes((diff or {}).get("changes"))]
+
+    verify_section = [
+        "<h2>四、改后复验</h2>",
+        '<div class="%s">%s 客户端 DRC 判定：%s。渠道：%s。</div>' % (
+            "note" if vd.get("passed") is True else "warnbox",
+            "改后" if vd.get("passed") is True else "复验",
+            badge(vd.get("passed")), esc((verify or {}).get("channel") or "未提供")),
+        '<p class="meta">成功判据：客户端 DRC 布尔值 + 目标文件 sha256 / size 实际变化；'
+        'API 返回 true 不算落盘。具体数字见 <code>tests/evidence/</code> 原始证据。</p>',
+    ]
+
+    pending_section = ["<h2>五、待人工确认</h2>", render_pending(pending)]
+
+    timeline = ["<h2>六、审批链时间线</h2>", render_timeline(log)]
+
+    source_rows = "".join(
+        "<li><code>%s</code></li>" % esc(s) for s in sources)
+    foot = [
+        "<h2>证据来源</h2>", "<ul>%s</ul>" % source_rows,
+        "<footer>本报告由 <code>scripts/report.py</code> 从落盘证据渲染；"
+        "只读、不改工程、不产生新结论。与仓库 README / DEVLOG 保持一致。</footer>",
+        "</body>", "</html>",
+    ]
+
+    return "\n".join(head + overview + findings + changes + verify_section +
+                     pending_section + timeline + foot)
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="把审查证据渲染成单页 HTML 报告")
+    ap.add_argument("--inspect", help="inspect.json 路径")
+    ap.add_argument("--diff", help="diff.json 路径")
+    ap.add_argument("--verify", help="verify.json 路径")
+    ap.add_argument("--log", help="decision-log.json 路径")
+    ap.add_argument("--rules-dir", help="rules/ 目录，用于生成待确认区块的补数据指引")
+    ap.add_argument("--out", required=True, help="输出 HTML 路径")
+    args = ap.parse_args()
+
+    inspect = load_json(args.inspect)
+    diff = load_json(args.diff)
+    verify = load_json(args.verify)
+    log = load_json(args.log)
+
+    pending = collect_pending(inspect, args.rules_dir)
+    sources = [p for p in (args.inspect, args.diff, args.verify, args.log) if p]
+
+    out_dir = os.path.dirname(os.path.abspath(args.out))
+    if out_dir and not os.path.isdir(out_dir):
+        os.makedirs(out_dir, exist_ok=True)
+    with open(args.out, "w", encoding="utf-8") as f:
+        f.write(build_html(inspect, diff, verify, log, pending, sources))
+
+    print("report: %s" % os.path.abspath(args.out))
+    print("pending: %d  item(s)" % len(pending))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -156,6 +156,76 @@ python tests/state_checks.py                                     # 12 项状态�
 - **`apply` 已接入真实 EDA**（2026-12-09）：`sch.setNoConnect` 与 `pcb.importChanges` 均已实装，全链实测 `verify` 拿到 `passed:true`。其余 6 个 op 仍为占位，走到会抛未实现 → 回滚 → 记 `aborted`，这是**已知限制而非 bug**。
 - **成功判据是磁盘，不是返回值**：`importChanges` / `save()` 返回 `true` 都不代表已写盘，op 成功一律看 `pcb/*.epcb2` 的 sha/size 是否真的变了。
 
+## 能力矩阵：哪些能改、哪些只能报、哪些直接拒
+
+一眼看清边界——这是"人在回路"的前提：**能力边界必须机器可读、可核对**。
+
+| 类别 | 操作 | 状态 | 说明 |
+|---|---|---|---|
+| ✅ 能改（实测落盘） | `sch.setNoConnect` | 已实现 | 给引脚打 No-Connect；实测 SCH 352,931→354,339 B、`NO_CONNECT` 0→1 |
+| ✅ 能改（实测落盘） | `pcb.importChanges` | 已实现 | 原理图→PCB 同步；必须显式 `pcb_Document.save()`，以磁盘 sha/size 为准 |
+| ✅ 能改（非 EDA 写入） | `deliverable.rename` | 已实现 | 交付物改名；限工程根目录内、不覆盖已有文件 |
+| ⚠️ 只能报（占位） | `sch.replacePart`、`sch.addDecap`、`sch.fixNetLabel`、`pcb.silkAvoid`、`pcb.edgeFit`、`pcb.keepout` | 未实现 | 走到会拒绝执行并回滚、记 `aborted`，**不假装成功** |
+| ⛔ 直接拒 | 白名单外的一切操作 | 拒绝 | `plan.py` 的 `OPS` 与 `apply.py` 的 `ALLOWED_OPS` 双重白名单；无 `--force` / `--yes` / `--skip-approve` 后门 |
+
+按审查维度的能力边界：
+
+| 维度 | 能改 | 只能报 | 缺数据时的行为 |
+|---|---|---|---|
+| DRC | 经 `importChanges` 消除网表类错误 | 间距、丝印等类别名 | `determinate`，只认客户端布尔判定 |
+| DFM | — | 间距 / 线宽 / 板边 / 钻孔 / 丝印 | 按 `rules/dfm.json` 阈值判定 |
+| 供应链 | — | 可贴片性 | `indeterminate` + 附采集指引，不猜 C 号 |
+| 叠层 / 阻抗 | — | 与目标值对照 | `indeterminate`，需工程先声明叠层 |
+| 需求一致性 | — | 语义层 | 框架就绪，LLM 语义审查层未实装 |
+
+## 5 分钟快速体验（不用自己的板）
+
+用仓库自带示例工程跑一遍只读检查 + 看 HTML 报告：
+
+```bash
+# 1. 复制到临时目录，保护仓库里的原示例不动
+cp -r examples/li-ion-555-breathing.eprj3 <临时目录>/quickstart.eprj3
+
+# 2. 打开工程（务必传绝对路径）+ 自检
+lceda-pro open --path <临时目录>/quickstart.eprj3
+lceda-pro doctor            # 三项全绿才有确定结论
+
+# 3. 只读检查（inspect），一个字节都不会改工程
+python scripts/check_project.py \
+  --project <临时目录>/quickstart.eprj3 --out tests/evidence/quickstart \
+  --client lceda-pro --bridge <easyeda-eprj3>/scripts/eda.js \
+  --node "<NODE_EXE>" --design examples/design.json
+
+# 4. 生成 HTML 报告，浏览器打开 tests/evidence/quickstart/report.html
+python scripts/report.py --inspect tests/evidence/quickstart/inspect.json \
+  --rules-dir rules --out tests/evidence/quickstart/report.html
+```
+
+想看"人工批准 → 真实改版 → 复验归零"的完整链，按 [case3](tests/case3.md) 一步步跑。
+
+## FAQ
+
+**Q：为什么输出 `indeterminate`，是不是 AI 啥也没干？**
+A：恰恰相反。缺判定所需的通道或数据时（如客户端未连接、供应链快照为空、工程未声明叠层），如实报"不可判定"是**正确行为**，不是失败。HTML 报告的"待人工确认"区块会列出缺什么、怎么补数据。
+
+**Q：为什么某个 op 报"未实现"？**
+A：见上方能力矩阵。那 6 个 op 是明确的占位，走到会拒绝并回滚、记 `aborted`，不会假装成功。这是诚信红线，不是 bug。
+
+**Q：为什么 `doctor` 三项不全绿就没有结论？**
+A：本作品的 DRC 判定**只认客户端** `pcb_Drc.check(true,false,false)` 的布尔值；本地 `drc.js` 是 AABB 近似，只作线索、`advisory`，不参与判定。客户端连不上时无法给出确定结论。
+
+**Q：为什么 `apply` 返回成功还要看 sha / size？**
+A：官方 API 明确：`importChanges` 只改编辑器内存，`save()` 返回 `true` 也只表示"保存链路未报错"。**唯一成功判据是磁盘文件 sha256 / size 真的变了**。返回 true 但磁盘没变，就是本作品重点防的"假成功"。
+
+**Q：每个新窗口都要重新加载 SKILL.md 吗？**
+A：是的。审查 Skill 没安装到 DSH 的配置目录，新窗口需要把 `skills/review/SKILL.md` 重新喂给宿主并说"按这个执行"。WorkBuddy 侧可放到用户级 skills 目录尝试自动加载，但跨宿主不保证。
+
+**Q：Docker / WSL 能封装掉环境配置吗？**
+A：不能。`lceda-pro` 是连接**本机 GUI 客户端**的 CLI，`doctor` 要求 `connected:true`，容器里没有那个客户端进程。真正痛点是 Windows 下 `node.exe` 绝对路径，用 `--node` 参数直接指定即可。
+
+**Q：一定要用示例工程吗？我没有自己的板。**
+A：不用。示例工程只是给你试手和评审复现用的；检查你自己的板只需把路径换成你的 `.eprj3`。
+
 ## 官方工具链参考（构造/导出工程用）
 
 > 以下是嘉立创官方 `easyeda-eprj3` skill 的命令，用于**构造和导出**工程，不是本审查 Agent 的入口。本作品的运行入口见下方 [审查 Skill → 运行](#运行)。
@@ -249,6 +319,7 @@ node scripts/eda.js run --dir <project>.eprj3 --file export.js --pcb --save
 - [x] ≥3 个可运行测试案例（真实工程实跑）
 - [ ] LLM 语义审查层（需求一致性判定）
 - [x] 写入白名单接真实 EDA + 网表同步（Import Changes），打通复验闭环（2026-12-09，`passed:true`）
+- [x] 证据可视化：HTML 审查报告 + 待人工确认区块 + 审批链时间线（2026-12-10）
 - [ ] 供应链数据采集（当前快照为空）
 
 ## 记录约定
@@ -282,6 +353,7 @@ scripts/
 ├── plan.py                   # plan：方案 + diffHash
 ├── apply.py                  # apply：白名单 + 快照 + 回滚
 ├── verify.py                 # verify：客户端 DRC 复验
+├── report.py                 # 证据 JSON → 单页 HTML 报告（只读，含待确认+审批时间线）
 └── _drc_probe.js             # 客户端 DRC 探测（供 eda.js run 执行）
 tests/
 ├── case1.md ~ case3.md       # 三个可运行案例
@@ -365,6 +437,20 @@ python -m py_compile scripts/*.py                                # 脚本语法
 - 运行时证据落 `tests/evidence/<case>/`：`inspect.json`、`diff.json`、`decision-log.json`、`client-drc.raw.json`、`verify.json`
 - `decision-log.json` 的 `entries[]` **只追加**：`seq` 连续 + `entryHash`/`prevHash` 哈希链，由 `scripts/state.py` 校验
 - `apply` 前必做工程快照，失败回滚
+
+**HTML 审查报告**：`scripts/report.py` 把证据 JSON 渲染成单页 HTML（含"待人工确认"区块与审批链时间线），纯标准库、只读证据、离线可打开：
+
+```bash
+python scripts/report.py \
+  --inspect tests/evidence/case3/inspect.json \
+  --diff tests/evidence/case3/diff.json \
+  --verify tests/evidence/case3/verify.json \
+  --log tests/evidence/case3/decision-log.json \
+  --rules-dir rules \
+  --out tests/evidence/case3/report.html
+```
+
+样例产物见 [tests/evidence/case3/report.html](tests/evidence/case3/report.html)。报告只负责展示，哈希链完整性请用 `scripts/state.py check` 独立校验。
 
 ### 已知限制
 
