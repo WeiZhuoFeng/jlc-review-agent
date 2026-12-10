@@ -55,7 +55,22 @@
 | DSH 或 WorkBuddy | 任一宿主 | 承载审查 Skill、跑对话 |
 | 操作系统 | Windows / macOS / Linux（下文以 Windows 为例） | — |
 
+### 快捷方式：两条安装脚本
+
+clone 后可先跑一键脚本，自动完成"探测路径 + 下载官方 Skill + doctor 自检 + 生成 `env.json`"：
+
+```bash
+# Windows（PowerShell）
+powershell -ExecutionPolicy Bypass -File install\install.ps1
+# macOS / Linux / Git Bash
+bash install/install.sh
+```
+
+脚本**只探测标准路径，不写死任何机器绝对路径**；自定义安装位置用环境变量 `LCEDA_PRO_DIR`、`NODE_EXE_DIR` 补充。脚本**不安装 lceda-pro 客户端**（GUI 授权无法脚本化，必须你先装好并登录）。
+
 ### 第一层：依赖与官方 Skill
+
+手工步骤（脚本跑过后可跳过）：
 
 ```bash
 # 1. 克隆仓库
@@ -83,7 +98,8 @@ lceda-pro mode query    # 记录运行模式（ONLINE / HALF_OFFLINE / OFFLINE�
 上面第 2 步放的是**嘉立创官方 Skill**，不是本作品的审查 Skill。你的审查 Skill 在仓库内 `skills/review/SKILL.md`，必须**显式加载进宿主**才生效：
 
 - 在 DSH / WorkBuddy 里把 `skills/review/SKILL.md`（连同 `skills/review/reference/api-names.md`）作为 Skill 加载，或直接在会话里喂给它并说"按这个 SKILL.md 执行"
-- **每一台电脑、每一个新窗口都要重做这一步**——Skill 不会自动跨窗口生效（这是"明明配好了却不知道怎么用"的最常见原因）
+- WorkBuddy 侧可跑 `install/install-skill.ps1`（或 `.sh`），把 Skill 复制到用户级技能目录 `~/.workbuddy/skills/reviews/` 尝试自动加载；脚本同时生成 `install/START_PROMPT.txt`，DSH 新窗口可直接粘贴
+- **DSH 是否有启动自动扫描机制尚未确认**；若未自动加载，每个新窗口粘贴一次 `START_PROMPT.txt` 即可——Skill 不保证跨窗口生效（这是"明明配好了却不知道怎么用"的最常见原因）
 - 加载后 Agent 才具备 `inspect → plan → await_confirm → apply → verify` 的全流程能力
 
 ### 第三层：检查你自己的板
@@ -302,6 +318,7 @@ node scripts/eda.js run --dir <project>.eprj3 --file export.js --pcb --save
 ├── scripts/           # 可执行脚本（构造、检查、导出）
 ├── tests/             # 可运行测试案例
 ├── examples/          # 示例工程与最小复现
+├── install/           # 一键安装 + Skill 自动加载脚本（探测路径，不写死绝对路径）
 └── .review/           # 审查结果、diff 与审批记录（运行期产物）
 ```
 
@@ -319,7 +336,9 @@ node scripts/eda.js run --dir <project>.eprj3 --file export.js --pcb --save
 - [x] ≥3 个可运行测试案例（真实工程实跑）
 - [ ] LLM 语义审查层（需求一致性判定）
 - [x] 写入白名单接真实 EDA + 网表同步（Import Changes），打通复验闭环（2026-12-09，`passed:true`）
-- [x] 证据可视化：HTML 审查报告 + 待人工确认区块 + 审批链时间线（2026-12-10）
+- [x] 证据可视化：HTML 审查报告 + 待人工确认区块 + 审批链时间线 + 实测数字 + 前后截图对照（2026-12-10）
+- [x] 一键安装脚本（路径自动探测）+ Skill 自动加载脚本（2026-12-10）
+- [x] `apply.py` 成功后直接落盘 apply-summary.json（不再靠 DEVLOG 转录）
 - [ ] 供应链数据采集（当前快照为空）
 
 ## 记录约定
@@ -406,7 +425,8 @@ python scripts/state.py append --log tests/evidence/decision-log.json \
 # 6. 执行与复验
 python scripts/apply.py --log tests/evidence/decision-log.json \
   --diff tests/evidence/plan/diff.json --project <PROJECT> \
-  --snapshot jlc-practice_tmpcases/snap --actor agent:review
+  --snapshot jlc-practice_tmpcases/snap --actor agent:review \
+  --summary tests/evidence/case3/apply-summary.json   # 成功后直接落盘实测数字
 python scripts/verify.py --log tests/evidence/decision-log.json \
   --project <PROJECT> --out tests/evidence/verify --actor agent:review \
   --bridge <easyeda-eprj3>/scripts/eda.js
@@ -446,8 +466,10 @@ python scripts/report.py \
   --diff tests/evidence/case3/diff.json \
   --verify tests/evidence/case3/verify.json \
   --log tests/evidence/case3/decision-log.json \
+  --apply-summary tests/evidence/case3/apply-summary.json \
   --rules-dir rules \
   --out tests/evidence/case3/report.html
+# 可选：--before sch-before.png --after sch-after.png 生成前后截图并排对照
 ```
 
 样例产物见 [tests/evidence/case3/report.html](tests/evidence/case3/report.html)。报告只负责展示，哈希链完整性请用 `scripts/state.py check` 独立校验。

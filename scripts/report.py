@@ -136,6 +136,69 @@ def render_changes(changes) -> str:
     return "\n".join(out)
 
 
+def render_apply_summary(summary) -> str:
+    """渲染 apply 落盘的实测数字；两种来源（apply-runtime / DEVLOG 转录）都标注清楚。"""
+    if not summary:
+        return '<p class="muted">未提供 apply-summary.json，无实测数字可展示。</p>'
+    source = summary.get("sourceType") or "未提供"
+    origin = ("由 apply.py 成功后直接落盘" if source == "apply-runtime"
+              else "人工转录自 %s" % (summary.get("source") or "DEVLOG"))
+    out = ['<div class="note">数据来源：<strong>%s</strong>（sourceType=<code>%s</code>）。'
+           '数字来自 handler 的 diskChanged，已按磁盘 sha / size 复核。</div>' % (esc(origin), esc(source))]
+    ops = summary.get("ops") or []
+    if ops:
+        out.append("<table><tr><th>操作</th><th>耗时</th><th>落盘前 sha</th><th>落盘后 sha</th><th>size</th></tr>")
+        for op in ops:
+            dc = op.get("diskChanged") or {}
+            # 兼容两种落盘结构：apply-runtime 的扁平 diskChanged，
+            # 与早期 DEVLOG 转录的 schematic / pcb 嵌套结构。
+            nested = op.get("schematic") or op.get("pcb") or {}
+            before = dc.get("beforeSha") or nested.get("shaBefore")
+            after = dc.get("afterSha") or nested.get("shaAfter")
+            size_before = nested.get("sizeBefore")
+            size_after = dc.get("size") or nested.get("sizeAfter")
+            delta = dc.get("sizeDelta") or nested.get("sizeDelta")
+            if size_before is not None and size_after is not None:
+                size_text = "%s → %s" % (size_before, size_after)
+            else:
+                size_text = str(size_after if size_after is not None else
+                                (("+%s" % delta) if delta else "—"))
+            detail = []
+            if nested.get("noConnectBefore") is not None:
+                detail.append("NO_CONNECT %s→%s" % (
+                    nested.get("noConnectBefore"), nested.get("noConnectAfter")))
+            out.append("<tr><td><code>%s</code></td><td>%ss</td><td><code>%s</code></td>"
+                       "<td><code>%s</code></td><td>%s%s</td></tr>" % (
+                           esc(op.get("op")), esc(op.get("elapsedSec")),
+                           esc(before), esc(after), esc(size_text),
+                           (" · " + esc(" ".join(detail))) if detail else ""))
+        out.append("</table>")
+    verify = summary.get("verify") or {}
+    if verify:
+        out.append('<p class="meta">复验：%ss · %s · %s</p>' % (
+            esc(verify.get("elapsedSec")), esc(verify.get("status")),
+            badge(verify.get("passed"), "passed:%s" % verify.get("passed"))))
+    return "\n".join(out)
+
+
+def render_compare(before: str | None, after: str | None) -> str:
+    """前后截图并排对照；只展示用户提供的图，不生成、不标注工程内容。"""
+    if not before and not after:
+        return ""
+    out = ["<h2>七、改版前后对照图</h2>",
+           '<p class="meta">以下为用户提供的前后截图，报告只做并排展示，不对其内容做判定。</p>',
+           '<table><tr><th>改前</th><th>改后</th></tr><tr>']
+    for path in (before, after):
+        if path and os.path.isfile(path):
+            # 图片以本地相对路径引用；HTML 与图片需放在同一目录树或用相对路径。
+            out.append('<td><img src="%s" style="max-width:100%%;border:1px solid #d8dee4" '
+                       'alt="%s"></td>' % (esc(os.path.basename(path)), esc(os.path.basename(path))))
+        else:
+            out.append('<td class="muted">%s</td>' % esc(path or "未提供"))
+    out.append("</tr></table>")
+    return "\n".join(out)
+
+
 def collect_pending(inspect, diff, verify, rules_dir) -> list:
     """汇总所有 indeterminate / 缺数据的项，附补数据指引。"""
     pending = []
@@ -253,7 +316,8 @@ def render_timeline(log) -> str:
     return "\n".join(out)
 
 
-def build_html(inspect, diff, verify, log, pending, sources) -> str:
+def build_html(inspect, diff, verify, log, pending, sources, apply_summary=None,
+               before=None, after=None) -> str:
     project = (inspect or {}).get("project") or (log or {}).get("project", {}).get("path") or "未提供"
     cd = (inspect or {}).get("clientDrc") or {}
     vd = ((verify or {}).get("clientDrc") or {})
@@ -314,7 +378,11 @@ def build_html(inspect, diff, verify, log, pending, sources) -> str:
 
     pending_section = ["<h2>五、待人工确认</h2>", render_pending(pending)]
 
-    timeline = ["<h2>六、审批链时间线</h2>", render_timeline(log)]
+    apply_section = ["<h2>六、实测落盘数字</h2>", render_apply_summary(apply_summary)]
+
+    timeline = ["<h2>七、审批链时间线</h2>", render_timeline(log)]
+
+    compare_section = [render_compare(before, after)]
 
     source_rows = "".join(
         "<li><code>%s</code></li>" % esc(s) for s in sources)
@@ -326,7 +394,7 @@ def build_html(inspect, diff, verify, log, pending, sources) -> str:
     ]
 
     return "\n".join(head + overview + findings + changes + verify_section +
-                     pending_section + timeline + foot)
+                     pending_section + apply_section + timeline + compare_section + foot)
 
 
 def main() -> int:
@@ -336,6 +404,9 @@ def main() -> int:
     ap.add_argument("--verify", help="verify.json 路径")
     ap.add_argument("--log", help="decision-log.json 路径")
     ap.add_argument("--rules-dir", help="rules/ 目录，用于生成待确认区块的补数据指引")
+    ap.add_argument("--apply-summary", help="apply-summary.json 路径（实测落盘数字）")
+    ap.add_argument("--before", help="改前截图路径（与 --after 一起做并排对照）")
+    ap.add_argument("--after", help="改后截图路径")
     ap.add_argument("--out", required=True, help="输出 HTML 路径")
     args = ap.parse_args()
 
@@ -343,15 +414,30 @@ def main() -> int:
     diff = load_json(args.diff)
     verify = load_json(args.verify)
     log = load_json(args.log)
+    apply_summary = load_json(args.apply_summary)
 
     pending = collect_pending(inspect, diff, verify, args.rules_dir)
-    sources = [p for p in (args.inspect, args.diff, args.verify, args.log) if p]
+    sources = [p for p in (args.inspect, args.diff, args.verify, args.log,
+                           args.apply_summary) if p]
 
     out_dir = os.path.dirname(os.path.abspath(args.out))
     if out_dir and not os.path.isdir(out_dir):
         os.makedirs(out_dir, exist_ok=True)
+
+    # 截图复制到报告目录，保证 HTML 用相对路径就能显示（不依赖原图位置）。
+    import shutil
+    copied = []
+    for tag, src in (("before", args.before), ("after", args.after)):
+        if src and os.path.isfile(src):
+            dst = os.path.join(out_dir, "%s%s" % (tag, os.path.splitext(src)[1]))
+            shutil.copy2(src, dst)
+            copied.append((tag, dst))
+
     with open(args.out, "w", encoding="utf-8") as f:
-        f.write(build_html(inspect, diff, verify, log, pending, sources))
+        f.write(build_html(inspect, diff, verify, log, pending, sources,
+                           apply_summary,
+                           next((p for t, p in copied if t == "before"), args.before),
+                           next((p for t, p in copied if t == "after"), args.after)))
 
     print("report: %s" % os.path.abspath(args.out))
     print("pending: %d  item(s)" % len(pending))

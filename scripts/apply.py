@@ -456,6 +456,9 @@ def main(argv=None) -> int:
     p.add_argument('--client', default=None, help='lceda-pro 可执行文件（EDA 相关 op 必填）')
     p.add_argument('--bridge', default=None, help='easyeda-eprj3 的 eda.js（预留，供将来 op 使用）')
     p.add_argument('--node', default=None, help='node 可执行文件（预留，供将来 op 使用）')
+    p.add_argument('--summary', default=None,
+                   help='成功后落盘实测数字到该 JSON（如 tests/evidence/case3/apply-summary.json）；'
+                        '失败路径不写，保持 aborted 语义')
     args = p.parse_args(argv)
 
     # 拒绝任何形式的跳过参数（防未来误加）
@@ -506,6 +509,34 @@ def main(argv=None) -> int:
 
     print(json.dumps({'ok': True, 'applied': len(done), 'snapshot': snapshot_dir,
                       'results': done}, ensure_ascii=False))
+
+    # 实测数字直接落盘，不再靠 DEVLOG 人工转录。
+    # 数据全部取自 done[]（handler 已用磁盘 sha/size 复核过），此处只做结构化汇总，不重算。
+    if args.summary:
+        summary_path = os.path.abspath(args.summary)
+        summary_dir = os.path.dirname(summary_path)
+        if summary_dir and not os.path.isdir(summary_dir):
+            os.makedirs(summary_dir, exist_ok=True)
+        summary = {
+            'stage': 'apply-summary',
+            'sourceType': 'apply-runtime',
+            'note': '由 apply.py 成功后直接落盘；数字取自各 op 的 diskChanged（已按磁盘 sha/size 复核）。',
+            'case': os.path.basename(os.path.dirname(summary_path)),
+            'project': os.path.basename(project_dir),
+            'result': {'exit': 0, 'opCount': len(done)},
+            'ops': [{
+                'op': item['op'],
+                'elapsedSec': item['elapsedSec'],
+                'diskChanged': (item.get('result') or {}).get('diskChanged'),
+            } for item in done],
+            'snapshot': os.path.basename(snapshot_dir),
+            'diffHash': entry.get('diffHash'),
+            'approvedBy': entry.get('approvedBy'),
+        }
+        with open(summary_path, 'w', encoding='utf-8') as f:
+            json.dump(summary, f, ensure_ascii=False, indent=2)
+        print(json.dumps({'summary': summary_path}, ensure_ascii=False), flush=True)
+
     return 0
 
 

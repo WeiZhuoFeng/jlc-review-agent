@@ -1,0 +1,3 @@
+请加载仓库 skills/review/SKILL.md（含 reference/api-names.md）作为审查 Skill，并说"按这个执行"。
+之后我会给出工程路径，请按 inspect → plan → await_confirm → apply → verify 走；
+到 await_confirm 必须停下等我本人批准，不得自行写入工程。

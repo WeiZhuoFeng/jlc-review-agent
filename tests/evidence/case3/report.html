@@ -47,7 +47,7 @@ footer { margin-top: 32px; padding-top: 12px; border-top: 1px solid #d8dee4;
 </head>
 <body>
 <h1>硬件设计审查报告</h1>
-<div class="meta">工程：D:/soft/workbody/spaces/2026_12_08_20-23-28/jlc-practice_tmpcases/case3.eprj3 &nbsp;·&nbsp; 生成时间：2026-12-10T18:58:15+08:00</div>
+<div class="meta">工程：D:/soft/workbody/spaces/2026_12_08_20-23-28/jlc-practice_tmpcases/case3.eprj3 &nbsp;·&nbsp; 生成时间：2026-12-10T19:25:45+08:00</div>
 <h2>一、总览</h2>
 <table>
 <tr><th>阶段</th><th>状态</th><th>说明</th></tr>
@@ -75,7 +75,14 @@ footer { margin-top: 32px; padding-top: 12px; border-top: 1px solid #d8dee4;
 <tr><td>供应链可贴片性</td><td>snapshot.status=not-collected、parts 为空，没有真实料号，任何结论都是猜测</td><td>按 rules/supply-chain.json 的 collectionProtocol 采集真实 C 号与库存，写入 snapshot 并注明渠道与时间后重跑。</td></tr>
 <tr><td>叠层 / 阻抗</td><td>属半确定判定：工程未声明叠层参数时不可与默认目标比较</td><td>在工程中声明叠层数、板材、厚度与阻抗目标，再按 rules/stackup.json 对照。</td></tr>
 </table>
-<h2>六、审批链时间线</h2>
+<h2>六、实测落盘数字</h2>
+<div class="note">数据来源：<strong>人工转录自 DEVLOG.md 第五轮全链实测（第 295-302 行）</strong>（sourceType=<code>transcribed-from-devlog</code>）。数字来自 handler 的 diskChanged，已按磁盘 sha / size 复核。</div>
+<table><tr><th>操作</th><th>耗时</th><th>落盘前 sha</th><th>落盘后 sha</th><th>size</th></tr>
+<tr><td><code>sch.setNoConnect</code></td><td>11.9s</td><td><code>c16e19ea69f3</code></td><td><code>d81096eb6ea7</code></td><td>352931 → 354339 · NO_CONNECT 0→1</td></tr>
+<tr><td><code>pcb.importChanges</code></td><td>18.4s</td><td><code>d096c5e79bb4</code></td><td><code>bd14d3b537af</code></td><td>243892 → 253483</td></tr>
+</table>
+<p class="meta">复验：16s · determinate · <span class="badge ok">passed:True</span></p>
+<h2>七、审批链时间线</h2>
 <div class="timeline">
 <div class="event"><div class="line"><code>#1</code> inspect &larr; — &nbsp; <span class="badge muted">agent:case3</span></div>
 <div class="small">entryHash <code title="e8b84800968caad7ce611917b051a9592bd759cb22479d4ec2da4e11674f44ea">e8b84800968c…</code> &nbsp;·&nbsp; prevHash <code title=""></code> &nbsp;·&nbsp; 2026-12-09T23:30:20+08:00</div>
@@ -94,8 +101,9 @@ footer { margin-top: 32px; padding-top: 12px; border-top: 1px solid #d8dee4;
 </div>
 </div>
 <p class="meta">哈希链完整性请用 <code>python scripts/state.py check --log &lt;log&gt;</code> 独立校验；本报告只负责展示，不替代校验。</p>
+
 <h2>证据来源</h2>
-<ul><li><code>tests/evidence/case3/inspect.json</code></li><li><code>tests/evidence/case3/diff.json</code></li><li><code>tests/evidence/case3/verify.json</code></li><li><code>tests/evidence/case3/decision-log.json</code></li></ul>
+<ul><li><code>tests/evidence/case3/inspect.json</code></li><li><code>tests/evidence/case3/diff.json</code></li><li><code>tests/evidence/case3/verify.json</code></li><li><code>tests/evidence/case3/decision-log.json</code></li><li><code>tests/evidence/case3/apply-summary.json</code></li></ul>
 <footer>本报告由 <code>scripts/report.py</code> 从落盘证据渲染；只读、不改工程、不产生新结论。与仓库 README / DEVLOG 保持一致。</footer>
 </body>
 </html>
