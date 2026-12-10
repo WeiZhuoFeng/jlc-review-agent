@@ -38,6 +38,7 @@ def expect_fail(label, *args):
 
 
 def main():
+    global PASS
     tmp = tempfile.mkdtemp(prefix='state-test-')
     log = os.path.join(tmp, 'decision-log.json')
     try:
@@ -66,6 +67,20 @@ def main():
                     '--target-kind', 'pin', '--target-ref', 'U1.6',
                     '--diff-hash', 'sha256:' + 'b' * 64,
                     '--approved-by', 'human:tester', '--approval-source', 'human-cli')
+
+        # 反例 2b：approvalSource 不在 schema 枚举内（auto 不是人工批准来源）
+        expect_fail('apply-auto-source', 'append', '--log', log, '--schema', SCHEMA,
+                    '--state', 'apply', '--from', 'await_confirm', '--actor', 'agent:test',
+                    '--target-kind', 'pin', '--target-ref', 'U1.6',
+                    '--diff-hash', 'sha256:' + 'a' * 64,
+                    '--approved-by', 'human:tester', '--approval-source', 'auto')
+
+        # 反例 2c：approvedBy 不是 human:<id>（agent 不得自批）
+        expect_fail('apply-agent-self-approve', 'append', '--log', log, '--schema', SCHEMA,
+                    '--state', 'apply', '--from', 'await_confirm', '--actor', 'agent:test',
+                    '--target-kind', 'pin', '--target-ref', 'U1.6',
+                    '--diff-hash', 'sha256:' + 'a' * 64,
+                    '--approved-by', 'agent:self', '--approval-source', 'human-cli')
 
         # 正例：带批准且 diffHash 一致
         expect_ok('apply', 'append', '--log', log, '--schema', SCHEMA,
@@ -97,6 +112,21 @@ def main():
         json.dump(data, open(log + '.deleted', 'w', encoding='utf-8'),
                   ensure_ascii=False, indent=2)
         expect_fail('deleted-entry', 'check', '--log', log + '.deleted', '--schema', SCHEMA)
+
+        # 反例 6：plan 前置门禁——当前状态是 verify 时必须拒绝，且不得写出 diff.json。
+        # 旧实现先写 diff 后查状态，误跑一次 plan 就会覆盖待批准方案。
+        plan_py = os.path.join(HERE, '..', 'scripts', 'plan.py')
+        inspect_json = os.path.join(HERE, 'evidence', 'case3', 'inspect.json')
+        proposal_json = os.path.join(HERE, 'evidence', 'case3', 'proposal.json')
+        plan_out = os.path.join(tmp, 'plan-out')
+        r = subprocess.run(
+            [PY, plan_py, '--inspect', inspect_json, '--proposal', proposal_json,
+             '--out', plan_out, '--log', log, '--actor', 'agent:test'],
+            capture_output=True, text=True, encoding='utf-8', errors='replace')
+        assert r.returncode != 0, 'plan 在 verify 状态应被拒绝，实际成功'
+        assert not os.path.isfile(os.path.join(plan_out, 'diff.json')), \
+            'plan 被拒绝时不得写出 diff.json（会污染待批准方案）'
+        PASS += 1
 
         print('STATE CHECKS PASSED (%d cases)' % PASS)
     finally:

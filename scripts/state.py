@@ -22,6 +22,7 @@ import copy
 import hashlib
 import json
 import os
+import re
 import sys
 from datetime import datetime
 
@@ -146,11 +147,38 @@ def verify_chain(schema: dict, data: dict) -> None:
         prev = entry['entryHash']
 
 
-def check_apply_gate(entries: list, entry: dict) -> None:
-    """apply 必须批准齐全，且 diffHash 与最近一条 await_confirm 一致。"""
+def parse_evidence(ref: str) -> dict:
+    """解析 kind:path:sha256，path 允许含 Windows 盘符冒号（C:/...）。
+
+    split/rsplit 都会把 "artifact:C:/x.json:<sha>" 切错（盘符冒号紧邻分隔符），
+    所以按结构匹配：kind 以字母开头，sha256 固定 64 位十六进制，path 吃中间全部。
+    """
+    m = re.match(r'^([A-Za-z][A-Za-z0-9_-]*):(.+):([0-9a-f]{64})$', ref)
+    if not m:
+        raise ValueError('--evidence 格式应为 kind:path:sha256，收到: %s' % ref)
+    return {'kind': m.group(1), 'path': m.group(2), 'sha256': m.group(3)}
+
+
+def check_apply_gate(schema: dict, entries: list, entry: dict) -> None:
+    """apply 必须批准齐全、来源合法、diffHash 与最近一条 await_confirm 一致。
+
+    只判空是不够的：approvalSource 必须落在 schema 枚举内，approvedBy 必须是
+    human:<id>。否则 agent 自己写一条 approvedBy=agent:self / approvalSource=auto
+    也能过门禁，人工审批就形同虚设。
+    """
     for field in ('approvedBy', 'approvalSource', 'diffHash'):
         if not entry.get(field):
             raise ChainError('apply 缺少必填字段 %s（批准只能来自落盘记录，不接受命令行传入）' % field)
+
+    allowed_sources = (schema.get('definitions', {})
+                       .get('entry', {}).get('properties', {})
+                       .get('approvalSource', {}).get('enum'))
+    if allowed_sources and entry['approvalSource'] not in allowed_sources:
+        raise ChainError('approvalSource=%r 不在 schema 允许的来源内：%s'
+                         % (entry['approvalSource'], ', '.join(allowed_sources)))
+    if not str(entry['approvedBy']).startswith('human:'):
+        raise ChainError('approvedBy=%r 必须以 human: 开头：apply 只能由人工批准，'
+                         'agent 不得自批' % entry['approvedBy'])
 
     pending = None
     for prev in reversed(entries):
@@ -199,10 +227,10 @@ def cmd_append(args) -> int:
         'prevHash': entries[-1]['entryHash'] if entries else None,
     }
     for ev in args.evidence or []:
-        parts = ev.split(':')
-        if len(parts) != 3:
-            raise SystemExit('--evidence 格式应为 kind:path:sha256，收到: %s' % ev)
-        entry['evidence'].append({'kind': parts[0], 'path': parts[1], 'sha256': parts[2]})
+        try:
+            entry['evidence'].append(parse_evidence(ev))
+        except ValueError as exc:
+            raise SystemExit(str(exc))
     if args.note:
         entry['note'] = args.note
     if args.diff_hash:
@@ -216,7 +244,7 @@ def cmd_append(args) -> int:
         raise SystemExit('非法状态转换 %r -> %r（见 x-stateTransitions）' % (frm, args.state))
 
     if args.state == 'apply':
-        check_apply_gate(entries, entry)
+        check_apply_gate(schema, entries, entry)
 
     entry['entryHash'] = entry_hash(entry)
     entries.append(entry)

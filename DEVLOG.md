@@ -387,6 +387,18 @@ lceda-pro session close --session <id> --destroy
 
 第三轮经验：让评审模型**实际动手跑**比只读代码有效得多——前两轮只读挑出诚信问题，这轮实际执行挑出了"安装脚本在目标平台根本无法解析"这种致命但静态阅读发现不了的问题。
 
+## 交接 05：第四轮自主复跑修复（本轮）
+
+用户"继续修复"。全套自检先过（py_compile + bash -n + 30/12/33），再以找 bug 心态复查前几轮覆盖较少的状态机/plan/verify，发现并修 3 类真实缺口：
+
+1. **plan 前置门禁太晚（已复现）**：`plan.py` 先写 `diff.json` 后检查当前状态，误跑一次 plan 即使被拒也会覆盖待批准方案、污染证据目录。改为先 `load_log → verify_chain → 确认状态为 inspect`，再生成/写 diff；复现脚本验证拒绝时输出目录为空。
+2. **审批门禁只判空（安全缺口）**：`state.py check_apply_gate` 原来只检查字段存在，`approvalSource=auto`、`approvedBy=agent:self` 都能过。现按 schema 枚举校验来源、要求批准人必须以 `human:` 开头；`apply.py` 复用同一校验，防止 append 后被手工改写绕过。
+3. **审批链不引用证据（诚信缺口）**：case3 五条记录 `evidence` 全为空，与 schema"所有判定必须可回溯到落盘文件"矛盾。`verify.py` 改为先把 `verify.json` 落盘、再把其 sha256 作为 `artifact` 证据写进状态条目（哈希链只追加，事后补不了）。真实 DRC 端到端验证：`verify` 条目已带 `evidence`，`state.py check` 通过。
+4. **Windows 跨盘符边界**：上述证据引用在"仓库 D 盘 / 临时证据 C 盘"时 `relpath` 抛错，且 `artifact:C:/...` 的盘符冒号让 split/rsplit 都切错。改为 regex 结构解析（`state.parse_evidence`），路径如实保留绝对路径，测试覆盖盘符场景。
+
+回归：state 12→15 例（新增 auto 来源、agent 自批、plan 拒绝不写 diff），report 33→37 项（新增证据引用格式与盘符解析），schema 30 不变；真实 DRC 复验 `passed:true`。README 自检数与门禁/证据说明同步。
+
+
 
 
 

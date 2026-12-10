@@ -439,9 +439,13 @@ def load_last_apply(log_path: str, schema_path: str) -> dict:
         raise SystemExit('最后一条状态不是 apply（当前 %r）：必须先有落盘的批准条目'
                          % (entries[-1].get('state') if entries else None))
     entry = entries[-1]
-    for field in ('approvedBy', 'approvalSource', 'diffHash'):
-        if not entry.get(field):
-            raise SystemExit('apply 条目缺少 %s：批准只认落盘记录' % field)
+    # 与 state.py append 时共用同一套门禁：不仅判字段存在，还校验批准来源
+    # 在 schema 枚举内、批准人必须是 human:<id>。防止 agent 自批的落盘条目
+    # 在 append 后被手工改写绕过。
+    try:
+        state.check_apply_gate(schema, entries, entry)
+    except state.ChainError as exc:
+        raise SystemExit('落盘批准条目不合法：%s' % exc)
     return entry
 
 

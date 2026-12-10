@@ -165,8 +165,8 @@ lceda-pro open --path <你的工程>.eprj3
 lceda-pro doctor        # 期望 ok:true / connected:true / versionMatch:true
 # 具体检查命令见「审查 Skill → 运行」，按你的工程路径替换参数
 python tests/schema_checks.py .review/decision-log.schema.json   # 30 项断言
-python tests/state_checks.py                                     # 12 项状态用例
-python tests/report_checks.py                                    # 33 项报告回归断言
+python tests/state_checks.py                                     # 15 项状态与门禁用例
+python tests/report_checks.py                                    # 37 项报告回归断言
 ```
 
 ### 两个必读说明
@@ -334,7 +334,7 @@ node scripts/eda.js run --dir <project>.eprj3 --file export.js --pcb --save
 - [x] 工程数据路线拍板（本地 `.eprj3`）
 - [x] 仓库脚手架与记录归档
 - [x] 只读检查器（规则引擎部分，含 DFM/交付物检查）
-- [x] 改版 diff 生成与审批状态机（7 状态 + 哈希链，30/12/33 项自检通过）
+- [x] 改版 diff 生成与审批状态机（7 状态 + 哈希链，30/15/37 项自检通过）
 - [x] 写入白名单与快照/回滚骨架
 - [x] ≥3 个可运行测试案例（真实工程实跑）
 - [ ] LLM 语义审查层（需求一致性判定）
@@ -380,8 +380,8 @@ scripts/
 tests/
 ├── case1.md ~ case3.md       # 三个可运行案例
 ├── schema_checks.py          # 审批链 schema 结构断言（30 项）
-├── state_checks.py           # 状态机 12 个正反用例
-├── report_checks.py          # 报告诚信/健壮性回归（33 项）
+├── state_checks.py           # 状态机与门禁 15 个正反用例
+├── report_checks.py          # 报告诚信/健壮性回归（37 项）
 └── evidence/                 # 运行证据（含成功链与各轮失败归档，JSON 文本）
 ```
 
@@ -450,19 +450,21 @@ python scripts/verify.py --log tests/evidence/decision-log.json \
 
 ```bash
 python tests/schema_checks.py .review/decision-log.schema.json   # 约束 schema 结构（30 项断言）
-python tests/state_checks.py                                     # 状态机正反用例（12 项）
-python tests/report_checks.py                                    # 报告诚信/健壮性回归（33 项）
+python tests/state_checks.py                                     # 状态机与门禁正反用例（15 项）
+python tests/report_checks.py                                    # 报告诚信/健壮性回归（37 项）
 python -m py_compile scripts/*.py                                # 脚本语法（bash/Git Bash；PowerShell 不展开 *，需 python -m py_compile scripts\apply.py scripts\report.py ...）
 ```
 
 `tests/schema_checks.py` 校验 `.review/decision-log.schema.json` 的关键约定：7 状态白名单、`rejected → plan`、`apply` 必带批准、`ts` 带时区、路径为仓库相对、`entryHash`/`prevHash` 哈希链。改动 schema 后应先跑它。
 
-`tests/report_checks.py` 把两轮独立评审发现的诚信问题固化成断言：徽章 bool 上色、转录数字不得谎称"已按磁盘复核"、两种 `diskChanged` 结构的 size / `NO_CONNECT` 对齐、无扩展名截图降级、`collect_pending` 三类不确定来源。改动 `report.py` 后应先跑它。
+`tests/report_checks.py` 把三轮独立评审发现的诚信/健壮性问题固化成断言：徽章 bool 上色、转录数字不得谎称"已按磁盘复核"、两种 `diskChanged` 结构的 size / `NO_CONNECT` 对齐、无扩展名截图降级、`collect_pending` 三类不确定来源、Windows 盘符路径的证据引用解析。改动 `report.py` / `verify.py` 后应先跑它。
 
 ### 证据与记录
 
 - 运行时证据落 `tests/evidence/<case>/`：`inspect.json`、`diff.json`、`decision-log.json`、`client-drc.raw.json`、`verify.json`、`apply-summary.json`（后者为 DEVLOG 转录，非运行时落盘）
 - `decision-log.json` 的 `entries[]` **只追加**：`seq` 连续 + `entryHash`/`prevHash` 哈希链，由 `scripts/state.py` 校验
+- `apply` 必须带 `approvedBy: human:<id>` 且 `approvalSource` 在 schema 枚举内——agent 自批或 `auto` 来源会被 `state.py append` 与 `apply.py` 双重拒绝
+- `verify` 先把 `verify.json` 落盘，再把它的 `sha256` 写进状态条目的 `evidence`，判定可回溯到原始证据
 - `apply` 前必做工程快照，失败回滚
 
 **HTML 审查报告**：`scripts/report.py` 把证据 JSON 渲染成单页 HTML（含"待人工确认"区块与审批链时间线），纯标准库、只读证据、离线可打开：

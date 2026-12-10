@@ -103,6 +103,17 @@ def main(argv=None) -> int:
         raise SystemExit('inspect 结果为 indeterminate（客户端 DRC 不可判定）：'
                          '不得基于不可信基线出方案；请先让客户端 DRC 得到确定结果')
 
+    # 门禁前置：先验哈希链 + 当前状态，再生成/落盘 diff。
+    # 旧实现先写 diff.json 后才发现当前状态不是 inspect，误跑一次 plan 就会
+    # 覆盖待批准方案（apply 虽会因 diffHash 不一致拒绝，但证据目录已被污染）。
+    log_data = state.load_log(args.log)
+    state.verify_chain(state.load_schema(args.schema), log_data)
+    if not log_data['entries']:
+        raise SystemExit('审批链为空：请先写入 inspect 状态')
+    current = log_data['entries'][-1]['state']
+    if current != 'inspect':
+        raise SystemExit('plan 只能从 inspect 进入（当前 %r）；未写出 diff' % current)
+
     changes = build_changes(inspect, proposal)
     if not changes:
         raise SystemExit('没有可提议的变更：inspect 未给出可修项，且未提供 --proposal')
@@ -128,13 +139,7 @@ def main(argv=None) -> int:
         raise SystemExit('diffHash 复算不一致，拒绝进入 await_confirm')
 
     # 先落 plan 状态，再落 await_confirm（状态机要求 inspect -> plan -> await_confirm）
-    log_data = state.load_log(args.log)
-    if not log_data['entries']:
-        raise SystemExit('审批链为空：请先写入 inspect 状态')
-    current = log_data['entries'][-1]['state']
-    if current != 'inspect':
-        raise SystemExit('plan 只能从 inspect 进入（当前 %r）' % current)
-
+    # 状态门禁已在开头前置完成，此处不再重复读取日志。
     rc = state.main([
         'append', '--log', args.log, '--schema', args.schema,
         '--state', 'plan', '--from', 'inspect', '--actor', args.actor,

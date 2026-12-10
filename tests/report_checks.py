@@ -174,6 +174,32 @@ def test_sample_report_no_uppercase_bool():
     check('passed:False' not in html, '样例报告残留 passed:False')
 
 
+def test_verify_evidence_ref():
+    """verify 落盘证据必须能被 state.py 的 --evidence 解析（含跨盘符路径）。"""
+    import hashlib
+    import tempfile
+    import verify as v
+    fd, path = tempfile.mkstemp(prefix='verify-evidence-', suffix='.json')
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8') as f:
+            f.write('{"stage":"verify","passed":true}')
+        ref = v.evidence_arg(path)
+        import state as s
+        parsed = s.parse_evidence(ref)
+        check(parsed['kind'] == 'artifact', '证据种类必须是 artifact')
+        expected = hashlib.sha256(open(path, 'rb').read()).hexdigest()
+        check(parsed['sha256'] == expected, '证据 sha256 必须与落盘文件一致')
+        check('\\' not in parsed['path'], '证据路径必须统一正斜杠')
+        # 跨盘符路径（C:/...）也必须能解析，这是本轮修复的核心边界
+        drive_ref = 'artifact:C:/tmp/verify.json:' + expected
+        parsed_drive = s.parse_evidence(drive_ref)
+        check(parsed_drive['path'] == 'C:/tmp/verify.json',
+              'Windows 盘符路径不得被冒号切碎')
+    finally:
+        if os.path.exists(path):
+            os.remove(path)
+
+
 def main():
     test_badge_bool()
     test_reliability_wording()
@@ -184,6 +210,7 @@ def main():
     test_html_has_all_sections()
     test_edge_cases()
     test_sample_report_no_uppercase_bool()
+    test_verify_evidence_ref()
     print('REPORT CHECKS PASSED (%d checks)' % CHECKS)
 
 

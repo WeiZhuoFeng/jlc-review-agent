@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import sys
@@ -27,6 +28,25 @@ import eda_cli  # noqa: E402
 
 # 兼容旧引用（冒烟脚本用过 verify.collect_client_drc_cli）
 collect_client_drc_cli = eda_cli.collect_client_drc_cli
+
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def evidence_arg(path: str) -> str:
+    """把落盘的 verify.json 转成 state.py 要求的 kind:path:sha256 引用。
+
+    verify.json 是本次 DRC 判定的事实来源；不把它挂到状态条目上，审批链就
+    只剩一句 note，无法回溯到原始证据（schema 对此有明确要求）。
+    """
+    with open(path, 'rb') as f:
+        digest = hashlib.sha256(f.read()).hexdigest()
+    try:
+        rel = os.path.relpath(path, REPO_ROOT)
+    except ValueError:
+        # 仓库与证据目录不在同一盘符时 relpath 会抛错；如实记录绝对路径，
+        # 不能为了凑格式把路径改成假的。state.py 用 split(':', 2) 解析。
+        rel = path
+    return 'artifact:%s:%s' % (rel.replace('\\', '/'), digest)
 
 
 def main(argv=None) -> int:
@@ -63,6 +83,13 @@ def main(argv=None) -> int:
 
     result = {'stage': 'verify', 'channel': channel, 'clientDrc': drc}
 
+    # 事实来源先落盘：状态条目要引用它的 sha256，而哈希链只追加、不能事后补引用。
+    path = os.path.join(out_dir, 'verify.json')
+    with open(path, 'w', encoding='utf-8') as f:
+        json.dump(result, f, ensure_ascii=False, indent=2)
+        f.write('\n')
+    evidence = evidence_arg(path)
+
     if drc['status'] != 'determinate':
         result['status'] = 'indeterminate'
         result['action'] = 'aborted'
@@ -70,6 +97,7 @@ def main(argv=None) -> int:
             'append', '--log', args.log, '--schema', args.schema,
             '--state', 'aborted', '--from', 'apply', '--actor', args.actor,
             '--target-kind', 'project', '--target-ref', os.path.basename(project),
+            '--evidence', evidence,
             '--note', '客户端 DRC 不可判定，终止而非放行：%s' % drc.get('reason'),
         ])
         code = 3
@@ -80,6 +108,7 @@ def main(argv=None) -> int:
             'append', '--log', args.log, '--schema', args.schema,
             '--state', 'verify', '--from', 'apply', '--actor', args.actor,
             '--target-kind', 'project', '--target-ref', os.path.basename(project),
+            '--evidence', evidence,
             '--note', '客户端 DRC 通过（通道 %s）' % channel,
         ])
         code = 0
@@ -93,6 +122,7 @@ def main(argv=None) -> int:
             'append', '--log', args.log, '--schema', args.schema,
             '--state', 'verify', '--from', 'apply', '--actor', args.actor,
             '--target-kind', 'project', '--target-ref', os.path.basename(project),
+            '--evidence', evidence,
             '--note', '客户端 DRC 未通过（passed:false，通道 %s），记录后回到 inspect 迭代' % channel,
         ])
         if rc != 0:
@@ -101,6 +131,7 @@ def main(argv=None) -> int:
             'append', '--log', args.log, '--schema', args.schema,
             '--state', 'inspect', '--from', 'verify', '--actor', args.actor,
             '--target-kind', 'project', '--target-ref', os.path.basename(project),
+            '--evidence', evidence,
             '--note', '客户端 DRC 未通过，回到 inspect 迭代',
         ])
         code = 1
@@ -108,11 +139,7 @@ def main(argv=None) -> int:
     if rc != 0:
         raise SystemExit('写入状态记录失败')
 
-    path = os.path.join(out_dir, 'verify.json')
-    with open(path, 'w', encoding='utf-8') as f:
-        json.dump(result, f, ensure_ascii=False, indent=2)
-        f.write('\n')
-
+    # verify.json 已在追加状态前落盘并被引用，此处只输出位置。
     print(json.dumps({'ok': code == 0, 'status': result['status'],
                       'action': result['action'], 'channel': channel,
                       'evidence': path.replace('\\', '/')},
