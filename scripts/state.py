@@ -58,7 +58,22 @@ def normalize_change(change: dict) -> dict:
 
 
 def diff_hash(changes) -> str:
-    """对规范化变更清单求摘要，返回 'sha256:<hex>'。"""
+    """对变更清单求摘要，返回 'sha256:<hex>'。
+
+    **保留数组原顺序**：apply 严格按 diff 给定顺序执行，若哈希前先排序，
+    agent 就能对调两条 op（如把 importChanges 挪到 setNoConnect 之前）而
+    diffHash 不变——批准的方案与实际执行语义不一致（第四轮评审发现）。
+    """
+    normalized = [normalize_change(c) for c in changes]
+    return 'sha256:' + sha256_hex(canonical_json(normalized))
+
+
+def diff_hash_legacy(changes) -> str:
+    """旧版"排序后哈希"，仅用于复核历史日志（2026-12-09 及更早）。
+
+    历史 case3 的 diffHash 是按排序算的；不得用它校验新方案，否则顺序语义
+    又被抹掉。新 plan/apply 一律用 diff_hash()。
+    """
     normalized = [normalize_change(c) for c in changes]
     normalized.sort(key=lambda c: canonical_json(c))
     return 'sha256:' + sha256_hex(canonical_json(normalized))
@@ -215,6 +230,14 @@ def cmd_append(args) -> int:
     verify_chain(schema, data)
 
     frm = None if args.from_state in (None, 'null', 'None') else args.from_state
+    # --from 必须与链上真实末状态一致：否则一条 --from await_confirm 就能在
+    # verify 之后写 apply，append 成功但链被写断（第四轮评审复现）。
+    # 白名单只判 (from,to) 是否合法，不保证 from 就是当前状态，两者都要查。
+    actual = entries[-1]['state'] if entries else None
+    if frm != actual:
+        raise SystemExit('--from=%r 与链上当前状态 %r 不符：只能从当前状态继续追加'
+                         % (frm, actual))
+
     entry = {
         'seq': len(entries) + 1,
         'id': args.id or ('e%03d' % (len(entries) + 1)),
@@ -254,6 +277,29 @@ def cmd_append(args) -> int:
     return 0
 
 
+def verify_evidence(data: dict, base_dir: str) -> list:
+    """重算每条 evidence 指向文件的 sha256，返回问题描述列表。
+
+    parse_evidence 只管格式、verify_chain 只管链：写进假 sha 也能通过 check。
+    本函数补上"证据文件真的存在且内容匹配"这一环（第四轮评审）。
+    """
+    problems = []
+    for entry in data.get('entries', []):
+        for ev in entry.get('evidence', []):
+            path = ev.get('path', '')
+            full = path if os.path.isabs(path) else os.path.join(base_dir, path)
+            label = 'entry #%s %s' % (entry.get('seq'), path)
+            if not os.path.isfile(full):
+                problems.append('%s: 证据文件不存在' % label)
+                continue
+            with open(full, 'rb') as f:
+                actual = hashlib.sha256(f.read()).hexdigest()
+            if actual != ev.get('sha256'):
+                problems.append('%s: sha256 不匹配（记录 %s / 实际 %s）'
+                                % (label, ev.get('sha256'), actual))
+    return problems
+
+
 def cmd_check(args) -> int:
     schema = load_schema(args.schema)
     data = load_log(args.log)
@@ -263,9 +309,20 @@ def cmd_check(args) -> int:
         print(canonical_json({'ok': False, 'error': str(exc)}))
         return 1
     entries = data['entries']
-    print(canonical_json({'ok': True, 'entries': len(entries),
-                          'lastState': entries[-1]['state'] if entries else None,
-                          'lastHash': entries[-1]['entryHash'] if entries else None}))
+    result = {'ok': True, 'entries': len(entries),
+              'lastState': entries[-1]['state'] if entries else None,
+              'lastHash': entries[-1]['entryHash'] if entries else None}
+    if args.verify_evidence:
+        # 相对路径以仓库根为基准（与 verify.evidence_arg 的 REPO_ROOT 一致）。
+        repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        problems = verify_evidence(data, repo_root)
+        result['evidenceChecked'] = True
+        result['evidenceProblems'] = problems
+        if problems:
+            result['ok'] = False
+            print(canonical_json(result))
+            return 2
+    print(canonical_json(result))
     return 0
 
 
@@ -298,6 +355,8 @@ def build_parser() -> argparse.ArgumentParser:
     c = sub.add_parser('check', help='校验只追加与哈希链')
     c.add_argument('--log', required=True)
     c.add_argument('--schema', default=DEFAULT_SCHEMA)
+    c.add_argument('--verify-evidence', action='store_true',
+                   help='同时重算每条 evidence 文件的 sha256，核对是否匹配')
     c.set_defaults(func=cmd_check)
     return p
 

@@ -97,7 +97,16 @@ def main():
                     '--state', 'apply', '--from', 'verify', '--actor', 'agent:test',
                     '--target-kind', 'pin', '--target-ref', 'U1.6')
 
+        # 反例 3b：--from 与链上当前状态不符（verify 状态下伪称 await_confirm）
+        expect_fail('from-state-mismatch', 'append', '--log', log, '--schema', SCHEMA,
+                    '--state', 'apply', '--from', 'await_confirm', '--actor', 'agent:test',
+                    '--target-kind', 'pin', '--target-ref', 'U1.6',
+                    '--diff-hash', 'sha256:' + 'a' * 64,
+                    '--approved-by', 'human:tester', '--approval-source', 'human-cli')
+
         expect_ok('check-clean', 'check', '--log', log, '--schema', SCHEMA)
+        expect_ok('check-evidence-empty', 'check', '--log', log, '--schema', SCHEMA,
+                  '--verify-evidence')
 
         # 反例 4：篡改历史条目内容，哈希链必须报错
         data = json.load(open(log, encoding='utf-8'))
@@ -127,6 +136,25 @@ def main():
         assert not os.path.isfile(os.path.join(plan_out, 'diff.json')), \
             'plan 被拒绝时不得写出 diff.json（会污染待批准方案）'
         PASS += 1
+
+        # 反例 7：evidence 文件缺失时 --verify-evidence 必须报错。
+        # 注意要重算 entryHash/prevHash，否则会先被哈希链拦住，测不到证据校验。
+        sys.path.insert(0, os.path.join(HERE, '..', 'scripts'))
+        import state as st
+        fake_ev = os.path.join(tmp, 'fake-evidence-log.json')
+        data = json.load(open(log, encoding='utf-8'))
+        data['entries'][4]['evidence'] = [
+            {'kind': 'artifact', 'path': 'no/such/file.json', 'sha256': '0' * 64}]
+        for i, e in enumerate(data['entries']):
+            e['prevHash'] = (data['entries'][i - 1]['entryHash']
+                             if i else None)
+            e['entryHash'] = st.entry_hash(e)
+        json.dump(data, open(fake_ev, 'w', encoding='utf-8'),
+                  ensure_ascii=False, indent=2)
+        expect_fail('evidence-missing', 'check', '--log', fake_ev,
+                    '--schema', SCHEMA, '--verify-evidence')
+        # 不带 --verify-evidence 时仍只看链，保持向后兼容
+        expect_ok('evidence-skip-by-default', 'check', '--log', fake_ev, '--schema', SCHEMA)
 
         print('STATE CHECKS PASSED (%d cases)' % PASS)
     finally:

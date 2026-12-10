@@ -175,7 +175,7 @@
     },
     "notes": [
       "verify 不通过时回到 inspect 重新迭代，而不是直接再 apply。",
-      "apply 只能由 await_confirm 进入，且该条 await_confirm 必带批准信息。",
+      "apply 只能由 await_confirm 进入，批准人/批准来源/diffHash 由 apply 条目自身携带并由 state.py 校验；await_confirm 只表示等待批准，不携带批准信息。",
       "rejected 表示工程师驳回：回到 plan 重出方案，不能直接 apply，也不能跳过 plan 进入 inspect。",
       "aborted 为终态，不可再转换。"
     ]

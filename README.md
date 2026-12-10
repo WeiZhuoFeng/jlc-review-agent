@@ -12,7 +12,7 @@
 
 核心取向是**人在回路**：Agent 不替工程师拍板，只负责把「哪里有问题、建议怎么改、改完验证了什么」讲清楚，把决定权留在人手上。
 
-> 当前状态：**核心闭环已打通（2026-12-09）**。审查 Skill 契约、规则表、6 个脚本、3 个测试案例均已实现；审批门禁（哈希链、无后门、白名单）可验证；`apply` 已接入真实 EDA 会话，`sch.setNoConnect` + `pcb.importChanges` 实测让客户端 DRC 归零（`passed:true`）。其余 6 个 op 仍为占位，属已知限制，详见 [审查 Skill](#审查-skill) 与 [状态](#状态与路线图)。
+> 当前状态：**核心闭环已打通（2026-12-09）**。审查 Skill 契约、规则表、7 个脚本、3 个测试案例均已实现；审批门禁（哈希链、无后门、白名单）可验证；`apply` 已接入真实 EDA 会话，`sch.setNoConnect` + `pcb.importChanges` 实测让客户端 DRC 归零（`passed:true`）。其余 6 个 op 仍为占位，属已知限制，详见 [审查 Skill](#审查-skill) 与 [状态](#状态与路线图)。
 
 ## 目标验收表
 
@@ -23,7 +23,7 @@
 | 1 | 人在回路审查 Agent：检查→方案→审批→改版→复验 | 自然语言发起检查，输出带证据的问题清单与 diff，审批后才改，改完自动复验 | ✅ **达成**：核心闭环全链实测通过（2 个入库 op），`verify` 拿到 `passed:true` 且重开不回退；其余 6 个 op 占位属已知限制 | [闭环已打通](#闭环已打通2026-12-09)、[case3](tests/case3.md) |
 | 2 | 检查范围：DRC / DFM / 供应链 / 叠层阻抗 / 需求一致性 | 每项有判定依据；确定性项走规则、语义项走 LLM；证据落盘 | ✅ 达成：五项判定依据齐备（3 份规则表 + 语义层契约 + 证据落盘）；DRC/DFM 有实测证据，供应链/叠层缺真实输入时按规则输出 `indeterminate`（非失败，不推测） | [rules/](rules/)、[判定来源](skills/review/SKILL.md)、[证据目录](tests/evidence/) |
 | 3 | 改版边界：原理图级 + PCB 局部；禁止全自动布局布线与从零生成整板 | 写操作白名单机器可读，列表外一律拒绝 | ✅ 完成 | [apply.py](scripts/apply.py)、[SKILL.md](skills/review/SKILL.md) |
-| 4 | 审批门禁：显式批准、落盘可审计、可回滚 | 未批准零改动；无跳过参数；哈希链防篡改；改前快照失败回滚 | ✅ 完成并通过门禁回归 | [case3](tests/case3.md)、[schema](.review/decision-log.schema.json) |
+| 4 | 审批门禁：显式批准、落盘可审计、可回滚 | 未批准零改动；无跳过参数；哈希链可发现朴素改写；改前快照失败回滚。**无密钥哈希链不防有权重写**，见 FAQ | ✅ 完成并通过门禁回归 | [case3](tests/case3.md)、[schema](.review/decision-log.schema.json) |
 | 5 | EDA 接入：本地 `.eprj3` + CLI + 官方 API | 不依赖云端工程；DRC 只认客户端结果 | ✅ 完成 | 见下方「工程数据决策」节 |
 | 6 | 平台无关：同一份 SKILL.md 跨宿主可用 | 不调用宿主专有 API、无机器绝对路径 | ✅ 完成 | [SKILL.md](skills/review/SKILL.md) 第 7 节 |
 | 7 | 开源交付物：公开仓库 + 连续 commit + 中文 README + ≥3 案例 | 仓库公开、从立项起连续 commit、README 含安装/运行/预期、3 案例可跑 | ✅ 完成（自 2026-12-08 立项起连续 commit；数量随迭代增长，详见 git log） | 本文件、[DEVLOG.md](DEVLOG.md)、[tests/](tests/) |
@@ -165,8 +165,8 @@ lceda-pro open --path <你的工程>.eprj3
 lceda-pro doctor        # 期望 ok:true / connected:true / versionMatch:true
 # 具体检查命令见「审查 Skill → 运行」，按你的工程路径替换参数
 python tests/schema_checks.py .review/decision-log.schema.json   # 30 项断言
-python tests/state_checks.py                                     # 15 项状态与门禁用例
-python tests/report_checks.py                                    # 37 项报告回归断言
+python tests/state_checks.py                                     # 19 项状态与门禁用例
+python tests/report_checks.py                                    # 46 项报告回归断言
 ```
 
 ### 两个必读说明
@@ -244,6 +244,9 @@ A：不能。`lceda-pro` 是连接**本机 GUI 客户端**的 CLI，`doctor` 要
 
 **Q：一定要用示例工程吗？我没有自己的板。**
 A：不用。示例工程只是给你试手和评审复现用的；检查你自己的板只需把路径换成你的 `.eprj3`。
+
+**Q：哈希链能"防篡改"吗？批准人写 `human:xxx` 就代表真人批准了吗？**
+A：要说清边界，避免夸大：`entryHash`/`prevHash` 是无密钥 SHA-256，能发现**朴素改写**（改了内容没重算哈希）和删条目、重排；但**不防**拿到文件写权限后"改内容 + 从该条起重算整条链"的有意重写，`state.py check` 仍会通过。同理，`approvedBy: human:xxx` 只是格式校验，CLI 没有身份认证，能执行命令的人都能写任意人名——本门禁防的是"漏批 / 跳批 / agent 写 agent:self"，**不防伪造批准**。需要抗抵赖时，请配合外部证据：批准的聊天记录截图、签名 commit、CI 审批单。要校验证据文件本身没被换过，用 `python scripts/state.py check --log <log> --verify-evidence`，它会重算每条 evidence 的 sha256。
 
 ## 官方工具链参考（构造/导出工程用）
 
@@ -334,7 +337,7 @@ node scripts/eda.js run --dir <project>.eprj3 --file export.js --pcb --save
 - [x] 工程数据路线拍板（本地 `.eprj3`）
 - [x] 仓库脚手架与记录归档
 - [x] 只读检查器（规则引擎部分，含 DFM/交付物检查）
-- [x] 改版 diff 生成与审批状态机（7 状态 + 哈希链，30/15/37 项自检通过）
+- [x] 改版 diff 生成与审批状态机（7 状态 + 哈希链，30/19/46 项自检通过）
 - [x] 写入白名单与快照/回滚骨架
 - [x] ≥3 个可运行测试案例（真实工程实跑）
 - [ ] LLM 语义审查层（需求一致性判定）
@@ -374,14 +377,15 @@ scripts/
 ├── check_project.py          # inspect：只读检查
 ├── plan.py                   # plan：方案 + diffHash
 ├── apply.py                  # apply：白名单 + 快照 + 回滚
-├── verify.py                 # verify：客户端 DRC 复验
+├── verify.py                 # verify：客户端 DRC 复验（判定字段先算再落盘）
+├── eda_cli.py                # lceda-pro CLI 通道：DRC 采集与 doctor 口径
 ├── report.py                 # 证据 JSON → 单页 HTML 报告（只读，含待确认+审批时间线）
 └── _drc_probe.js             # 客户端 DRC 探测（供 eda.js run 执行）
 tests/
 ├── case1.md ~ case3.md       # 三个可运行案例
 ├── schema_checks.py          # 审批链 schema 结构断言（30 项）
-├── state_checks.py           # 状态机与门禁 15 个正反用例
-├── report_checks.py          # 报告诚信/健壮性回归（37 项）
+├── state_checks.py           # 状态机与门禁 19 个正反用例
+├── report_checks.py          # 报告诚信/健壮性回归（46 项）
 └── evidence/                 # 运行证据（含成功链与各轮失败归档，JSON 文本）
 ```
 
@@ -450,8 +454,8 @@ python scripts/verify.py --log tests/evidence/decision-log.json \
 
 ```bash
 python tests/schema_checks.py .review/decision-log.schema.json   # 约束 schema 结构（30 项断言）
-python tests/state_checks.py                                     # 状态机与门禁正反用例（15 项）
-python tests/report_checks.py                                    # 报告诚信/健壮性回归（37 项）
+python tests/state_checks.py                                     # 状态机与门禁正反用例（19 项）
+python tests/report_checks.py                                    # 报告诚信/健壮性回归（46 项）
 python -m py_compile scripts/*.py                                # 脚本语法（bash/Git Bash；PowerShell 不展开 *，需 python -m py_compile scripts\apply.py scripts\report.py ...）
 ```
 
@@ -463,7 +467,7 @@ python -m py_compile scripts/*.py                                # 脚本语法�
 
 - 运行时证据落 `tests/evidence/<case>/`：`inspect.json`、`diff.json`、`decision-log.json`、`client-drc.raw.json`、`verify.json`、`apply-summary.json`（后者为 DEVLOG 转录，非运行时落盘）
 - `decision-log.json` 的 `entries[]` **只追加**：`seq` 连续 + `entryHash`/`prevHash` 哈希链，由 `scripts/state.py` 校验
-- `apply` 必须带 `approvedBy: human:<id>` 且 `approvalSource` 在 schema 枚举内——agent 自批或 `auto` 来源会被 `state.py append` 与 `apply.py` 双重拒绝
+- `apply` 必须带 `approvedBy: human:<id>` 且 `approvalSource` 在 schema 枚举内——`state.py append` 与 `apply.py` 都会校验。**边界要说清**：CLI 没有身份认证，`human:` 只是格式约束，能敲命令的人都可以写 `human:任意名`；本门禁防的是"漏批/跳批/agent 自己写 agent:self"，**不防**有权访问文件系统者伪造批准。需要抗抵赖时应配合外部审批记录（聊天截图 / 签名 commit）。
 - `verify` 先把 `verify.json` 落盘，再把它的 `sha256` 写进状态条目的 `evidence`，判定可回溯到原始证据
 - `apply` 前必做工程快照，失败回滚
 

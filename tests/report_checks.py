@@ -16,6 +16,7 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts"))
 import report as r  # noqa: E402
+import verify as v  # noqa: E402
 
 CHECKS = 0
 
@@ -174,6 +175,41 @@ def test_sample_report_no_uppercase_bool():
     check('passed:False' not in html, '样例报告残留 passed:False')
 
 
+def test_verify_decide_has_status_action():
+    """第四轮评审 #6：verify.json 必须自带 status/action（旧回归被旧样例掩盖）。"""
+    ok = v.decide({'status': 'determinate', 'passed': True}, 'cli')
+    check(ok['status'] == 'pass' and ok['action'] == 'verify', 'pass 判定缺失')
+    check(ok['code'] == 0 and ok['states'][0][0] == 'verify', 'pass 状态序列错误')
+    fail = v.decide({'status': 'determinate', 'passed': False}, 'cli')
+    check(fail['status'] == 'fail' and fail['action'] == 'inspect', 'fail 判定缺失')
+    check([s[0] for s in fail['states']] == ['verify', 'inspect'],
+          'fail 必须先 verify 再 inspect，不得跳过')
+    und = v.decide({'status': 'indeterminate', 'reason': 'no client'}, 'cli')
+    check(und['status'] == 'indeterminate' and und['action'] == 'aborted', '不可判定判定缺失')
+
+
+def test_diff_hash_order_sensitive():
+    """第四轮评审 #2：调变更顺序必须改变 diffHash（apply 按顺序执行）。"""
+    import state as s
+    a = [{'op': 'A', 'target': {'kind': 'pin', 'ref': 'U1.6'}},
+         {'op': 'B', 'target': {'kind': 'project', 'ref': 'x'}}]
+    check(s.diff_hash(a) != s.diff_hash(list(reversed(a))),
+          'diffHash 必须对顺序敏感')
+    # legacy 仍按排序算，供历史日志复核
+    legacy = [{'op': 'B', 'target': {'kind': 'project', 'ref': 'x'}},
+              {'op': 'A', 'target': {'kind': 'pin', 'ref': 'U1.6'}}]
+    check(s.diff_hash_legacy(a) == s.diff_hash_legacy(legacy),
+          'legacy diffHash 必须保持顺序无关')
+
+
+def test_report_section_numbers_unique():
+    """第四轮评审：时间线与对照图不能都编号"七"。"""
+    h = r.render_compare('a.png', 'b.png')
+    check('八、改版前后对照图' in h, '对照图应为第八节')
+    full = r.build_html({}, {}, {}, {}, [], [], before='a.png', after='b.png')
+    check(full.count('七、') == 1, '报告中"七、"编号重复')
+
+
 def test_verify_evidence_ref():
     """verify 落盘证据必须能被 state.py 的 --evidence 解析（含跨盘符路径）。"""
     import hashlib
@@ -210,6 +246,9 @@ def main():
     test_html_has_all_sections()
     test_edge_cases()
     test_sample_report_no_uppercase_bool()
+    test_verify_decide_has_status_action()
+    test_diff_hash_order_sensitive()
+    test_report_section_numbers_unique()
     test_verify_evidence_ref()
     print('REPORT CHECKS PASSED (%d checks)' % CHECKS)
 

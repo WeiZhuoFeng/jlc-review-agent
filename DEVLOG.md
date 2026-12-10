@@ -398,7 +398,25 @@ lceda-pro session close --session <id> --destroy
 
 回归：state 12→15 例（新增 auto 来源、agent 自批、plan 拒绝不写 diff），report 33→37 项（新增证据引用格式与盘符解析），schema 30 不变；真实 DRC 复验 `passed:true`。README 自检数与门禁/证据说明同步。
 
+## 交接 06：第五轮独立评审（DeepSeek 新窗口实跑）修复
 
+用户让 DeepSeek 在新窗口重新评审 commit 6ef48e3。这次它实际执行命令 + 自带 probe 脚本，挑出的问题质量很高，逐条核实后按"真问题全修 / 边界诚实化 / 误报不采纳"处理：
 
+**必修（已修）**
+1. **verify.json 缺 status/action（本轮最严重，是上一轮我自己引入的回归）**：上一轮把 verify.json 落盘提前到追加状态之前，却没把判定字段一起提前，导致新落盘的证据文件没有 status/action；仓库旧样例恰好有这两个字段，正好掩盖了回归。重构为纯函数 `verify.decide(drc, channel)` 先算 status/action/states 再落盘→算 sha→追加状态，新增断言覆盖三种判定。假 DRC 端到端验证：落盘文件含 status=pass/action=verify，证据 sha 与文件一致。
+2. **diffHash 不绑定顺序（安全缺口）**：`state.diff_hash` 原来对 changes 排序后哈希，正序/反序 hash 完全相同；而 apply 明确按给定顺序执行。agent 可对调 op（如 importChanges 挪到 setNoConnect 前）而批准 hash 不变，执行语义被改变。改为保留数组原顺序哈希；另留 `diff_hash_legacy()` 仅供复核历史日志，不用于新方案。
+3. **append 不校验 --from 与当前状态**：`cmd_append` 只用 --from 查 (from,to) 白名单，不核对链上真实末状态。在 verify→inspect 后 append `--from await_confirm --state apply` 会成功写入但链被写断。改为 --from 必须等于末状态。
+4. **Ctrl-C 不回滚、不写 aborted**：apply.py 只 `except Exception`，KeyboardInterrupt 继承 BaseException 被跳过，留下半写入工程和停在 apply 的链。改为 `except BaseException`，回滚+写 aborted+返回 130，新增 interrupted 字段。
+5. **evidence 的 sha 无人校验**：state check 只解析格式、只校验哈希链，写假 sha 也能过。新增 `check --verify-evidence`，重算每条 evidence 文件 sha256，缺失/不匹配报错（返回 2）；默认不启用，保持历史兼容。
+6. **旧 summary 在快照冲突时残留**：snapshot() 在 try 之前，目录已存在的 pre-try 失败没清旧 summary，report 会当成实测。补 try/except SystemExit 清理。
+7. **报告章节编号重复"七"**：对照图与时间线都用"七、"，传 --before/--after 时重复。对照图改"八、"，新增编号唯一性断言。
 
+**边界诚实化（不改代码，改文档措辞）**
+- README 原写"agent 自批会被双重拒绝"是夸大：CLI 无身份认证，`human:` 只是格式约束，能敲命令者可写任意人名。改为明确"防漏批/跳批，不防有权者伪造批准"，并给出外部抗抵赖建议。
+- README 与能力矩阵原写"哈希链防篡改"是夸大：无密钥 SHA-256 不防有权重写（改内容+重算整条链）。改为"可发现朴素改写"，FAQ 新增问答说明边界。
+- schema note 原写"await_confirm 必带批准信息"与实际不符（批准字段在 apply 条目），改正。
+- README 开头"6 个脚本"实为 7 个、目录树漏 eda_cli.py，补齐。
 
+**误报（评审自己也排除，未采纳）**：plan 前置门禁有效、parse_evidence 盘符解析正确、内容改动被 diffHash 拦住、字面量 agent:self/auto 确实被拒、/tmp 沙箱限制。哈希链整体重写建议加 HMAC/外部锚点：需密钥管理，超出本项目范围，按"诚实标注边界"处理而非加伪安全。
+
+回归：schema 30 不变，state 15→19 例，report 37→46 项；py_compile 全过；假 DRC 端到端确认 verify.json 含判定字段。README 数量与 FAQ 同步。

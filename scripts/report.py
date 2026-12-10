@@ -236,7 +236,7 @@ def render_compare(before: str | None, after: str | None) -> str:
     """前后截图并排对照；只展示用户提供的图，不生成、不标注工程内容。"""
     if not before and not after:
         return ""
-    out = ["<h2>七、改版前后对照图</h2>",
+    out = ["<h2>八、改版前后对照图</h2>",
            '<p class="meta">以下为用户提供的前后截图，报告只做并排展示，不对其内容做判定。</p>',
            '<table><tr><th>改前</th><th>改后</th></tr><tr>']
     for path in (before, after):

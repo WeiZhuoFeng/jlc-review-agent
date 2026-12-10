@@ -521,7 +521,13 @@ def main(argv=None) -> int:
     project_dir = os.path.abspath(args.project)
     snapshot_dir = os.path.abspath(args.snapshot)
     ctx = Ctx(project_dir, args.actor, args.client, args.bridge, args.node)
-    snapshot(project_dir, snapshot_dir)
+    try:
+        snapshot(project_dir, snapshot_dir)
+    except SystemExit:
+        # 快照目录已存在属 pre-try 失败，也要清理旧 summary：
+        # 否则 report.py 会把上一轮的成功数字当成这一轮的实测（第四轮评审）。
+        drop_stale_summary()
+        raise
 
     done = []
     try:
@@ -534,17 +540,22 @@ def main(argv=None) -> int:
             done.append({'op': change['op'], 'elapsedSec': elapsed, 'result': res})
             print(json.dumps({'op': change['op'], 'elapsedSec': elapsed, 'ok': True},
                              ensure_ascii=False), flush=True)
-    except Exception as exc:  # noqa: BLE001
+    except BaseException as exc:  # noqa: BLE001
+        # KeyboardInterrupt 继承 BaseException 而非 Exception：若只捕 Exception，
+        # Ctrl-C 会跳过回滚与 aborted，留下半写入的工程和停在 apply 的链（第四轮评审）。
         rollback(project_dir, snapshot_dir)
         # summaryRemoved 反映“是否真的删了”，不是“是否传了 --summary”。
         summary_removed = drop_stale_summary()
+        interrupted = isinstance(exc, (KeyboardInterrupt, SystemExit))
         state.main(['append', '--log', args.log, '--schema', args.schema,
                     '--state', 'aborted', '--from', 'apply', '--actor', args.actor,
                     '--target-kind', 'project', '--target-ref', os.path.basename(project_dir),
-                    '--note', '写入失败并已回滚：%s' % exc])
-        print(json.dumps({'ok': False, 'rolledBack': True, 'error': str(exc),
+                    '--note', '%s并已回滚：%s' % ('用户中断' if interrupted else '写入失败', exc)])
+        print(json.dumps({'ok': False, 'rolledBack': True,
+                          'interrupted': interrupted,
+                          'error': str(exc) or type(exc).__name__,
                           'summaryRemoved': summary_removed}, ensure_ascii=False))
-        return 3
+        return 130 if interrupted else 3
 
     print(json.dumps({'ok': True, 'applied': len(done), 'snapshot': snapshot_dir,
                       'results': done}, ensure_ascii=False))

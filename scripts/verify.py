@@ -32,6 +32,34 @@ collect_client_drc_cli = eda_cli.collect_client_drc_cli
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
+def decide(drc: dict, channel: str) -> dict:
+    """把 DRC 结果翻译成判定 + 要追加的状态序列（纯函数，便于回归测试）。
+
+    判定字段（status/action）必须在 verify.json 落盘**之前**算好：
+    第四轮评审发现上一轮把落盘提前后忘了同步前置这两个字段，导致新落盘的
+    verify.json 缺判定结论，旧样例恰好有这两个字段而掩盖了回归。
+    """
+    if drc.get('status') != 'determinate':
+        return {
+            'status': 'indeterminate', 'action': 'aborted', 'code': 3,
+            'states': [('aborted', 'apply',
+                        '客户端 DRC 不可判定，终止而非放行：%s' % drc.get('reason'))],
+        }
+    if drc.get('passed'):
+        return {
+            'status': 'pass', 'action': 'verify', 'code': 0,
+            'states': [('verify', 'apply', '客户端 DRC 通过（通道 %s）' % channel)],
+        }
+    return {
+        'status': 'fail', 'action': 'inspect', 'code': 1,
+        'states': [
+            ('verify', 'apply',
+             '客户端 DRC 未通过（passed:false，通道 %s），记录后回到 inspect 迭代' % channel),
+            ('inspect', 'verify', '客户端 DRC 未通过，回到 inspect 迭代'),
+        ],
+    }
+
+
 def evidence_arg(path: str) -> str:
     """把落盘的 verify.json 转成 state.py 要求的 kind:path:sha256 引用。
 
@@ -81,63 +109,32 @@ def main(argv=None) -> int:
             project, args.bridge, out_dir, check_project.resolve_node(args.node))
         channel = 'eda.js'
 
-    result = {'stage': 'verify', 'channel': channel, 'clientDrc': drc}
+    # 先算判定，再落盘证据文件：verify.json 必须自带 status/action，
+    # 且落盘内容要与状态条目引用的 sha256 完全一致（先落盘后不可再改）。
+    decision = decide(drc, channel)
+    result = {'stage': 'verify', 'channel': channel, 'clientDrc': drc,
+              'status': decision['status'], 'action': decision['action']}
 
-    # 事实来源先落盘：状态条目要引用它的 sha256，而哈希链只追加、不能事后补引用。
     path = os.path.join(out_dir, 'verify.json')
     with open(path, 'w', encoding='utf-8') as f:
         json.dump(result, f, ensure_ascii=False, indent=2)
         f.write('\n')
     evidence = evidence_arg(path)
 
-    if drc['status'] != 'determinate':
-        result['status'] = 'indeterminate'
-        result['action'] = 'aborted'
+    rc = 0
+    for st, frm, note in decision['states']:
+        # 失败路径仍需先落 verify（apply→verify）再回 inspect（verify→inspect），
+        # 直接写 inspect 会造成非法转换（2026-12-09 实测链断）。
         rc = state.main([
             'append', '--log', args.log, '--schema', args.schema,
-            '--state', 'aborted', '--from', 'apply', '--actor', args.actor,
+            '--state', st, '--from', frm, '--actor', args.actor,
             '--target-kind', 'project', '--target-ref', os.path.basename(project),
-            '--evidence', evidence,
-            '--note', '客户端 DRC 不可判定，终止而非放行：%s' % drc.get('reason'),
-        ])
-        code = 3
-    elif drc['passed']:
-        result['status'] = 'pass'
-        result['action'] = 'verify'
-        rc = state.main([
-            'append', '--log', args.log, '--schema', args.schema,
-            '--state', 'verify', '--from', 'apply', '--actor', args.actor,
-            '--target-kind', 'project', '--target-ref', os.path.basename(project),
-            '--evidence', evidence,
-            '--note', '客户端 DRC 通过（通道 %s）' % channel,
-        ])
-        code = 0
-    else:
-        result['status'] = 'fail'
-        result['action'] = 'inspect'
-        # 失败也要先落 verify 状态（apply→verify），再回到 inspect（verify→inspect）。
-        # 直接写 inspect 会跳过 verify，造成 apply→inspect 非法转换
-        # （2026-12-09 实测：链被写断，state.py check 报错）。
-        rc = state.main([
-            'append', '--log', args.log, '--schema', args.schema,
-            '--state', 'verify', '--from', 'apply', '--actor', args.actor,
-            '--target-kind', 'project', '--target-ref', os.path.basename(project),
-            '--evidence', evidence,
-            '--note', '客户端 DRC 未通过（passed:false，通道 %s），记录后回到 inspect 迭代' % channel,
+            '--evidence', evidence, '--note', note,
         ])
         if rc != 0:
-            raise SystemExit('写入 verify 状态失败（passed:false）')
-        rc = state.main([
-            'append', '--log', args.log, '--schema', args.schema,
-            '--state', 'inspect', '--from', 'verify', '--actor', args.actor,
-            '--target-kind', 'project', '--target-ref', os.path.basename(project),
-            '--evidence', evidence,
-            '--note', '客户端 DRC 未通过，回到 inspect 迭代',
-        ])
-        code = 1
+            raise SystemExit('写入状态记录失败（%s）' % st)
 
-    if rc != 0:
-        raise SystemExit('写入状态记录失败')
+    code = decision['code']
 
     # verify.json 已在追加状态前落盘并被引用，此处只输出位置。
     print(json.dumps({'ok': code == 0, 'status': result['status'],
