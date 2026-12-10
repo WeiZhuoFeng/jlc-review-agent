@@ -142,6 +142,37 @@
           "type": "string",
           "enum": ["human-chat", "human-cli", "human-ui", "external-ticket"],
           "description": "批准来源。apply 条目必填。"
+        },
+        "environment": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "apply 条目的审批环境上下文。不是身份认证（CLI 无身份、字段可自行构造），仅提高伪造心理成本与事后追溯颗粒度；纳入 entryHash，篡改会破坏哈希链。历史条目无此字段属正常。",
+          "required": ["tty", "hostname", "pid", "python", "tsMonotonic"],
+          "properties": {
+            "tty": {
+              "type": "boolean",
+              "description": "批准是否在交互终端（TTY）落盘。"
+            },
+            "hostname": {
+              "type": "string",
+              "minLength": 1,
+              "description": "落盘批准时的主机名。"
+            },
+            "pid": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "落盘批准时的进程 ID。"
+            },
+            "python": {
+              "type": "string",
+              "minLength": 1,
+              "description": "落盘批准时的 Python 解释器版本（major.minor）。"
+            },
+            "tsMonotonic": {
+              "type": "boolean",
+              "description": "本次时间戳是否不早于上一条（墙钟未回拨）。"
+            }
+          }
         }
       },
       "allOf": [

@@ -1,0 +1,42 @@
+name: regression
+
+# 纯本地回归门禁：六套自检脚本都不依赖嘉立创客户端 / bridge / 网络。
+# 真实 EDA 落盘验证（tests/case*.md）需 lceda-pro，不在此 workflow 内，见 README「CI 覆盖范围」。
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  local-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: schema（decision-log 结构，30 项）
+        run: python tests/schema_checks.py .review/decision-log.schema.json
+
+      - name: state（状态机 + 哈希链，19 项）
+        run: python tests/state_checks.py
+
+      - name: apply（白名单 + replacePart + decap，23 项）
+        run: python tests/apply_checks.py
+
+      - name: report（HTML 报告渲染，51 项）
+        run: python tests/report_checks.py
+
+      - name: silk（DFM-SLK 丝印压焊盘，25 项）
+        run: python tests/silk_checks.py
+
+      - name: cli（独立 CLI 路由 / 防后门，42 项）
+        run: python tests/cli_checks.py
+
+      - name: plan（执行能力标注 + 报告分区，20 项）
+        run: python tests/plan_checks.py

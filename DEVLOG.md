@@ -469,3 +469,39 @@ lceda-pro session close --session <id> --destroy
 - 报告层 `report.py` 增 `render_silk()`，把 `dfmSilk` 的违规表格与 indeterminate 待确认呈现出来；旧报告无该字段时不渲染空节。
 
 **边界（诚信）**：本次落地的是"能报"（确定性只读判定），不是用户最初想要的"直接在 PCB 上编辑几何/丝印/板框"——后者仍受客户端 beta 写 API（`pcb_PrimitiveString.create/modify` 崩溃）所限，未改。自动避让（`pcb.silkAvoid` 等）仍为占位。
+
+
+## 交接 09：按第二轮评审补独立 CLI / 降级标注 / CI / 审批上下文（2026-12-11）
+
+用户贴来一份新评审（基于 12-09 commit），列 6 方向 + P0/P1/P2 优先级，并选择"全部可做的"。评审开头说的 replacePart/DFM-SLK/五套回归/HTML 报告其实都已落地，故本轮只做真正未做的方向。
+
+**前置核查**：实跑五套回归，确认全部纯本地（只用标准库 + 本地文件），客户端依赖只在 `tests/case*.md` 的真实落盘验证里——这是 CI 编排的依据。
+
+**1. 独立 CLI（jlc-review.py，42 项回归）**
+- 六个子命令 check/plan/approve/apply/verify/log；只做参数转发 + 友好提示 + 防后门，不重造判定逻辑，故与底层脚本行为恒一致。
+- 防后门：`--force/--yes/--skip-approve/--no-approve/--auto-approve` 一律拒绝；approve 必须 `human:` 主体 + diff-hash + 合法 approval-source + target。
+- 不依赖 DSH/WorkBuddy 宿主自动加载——消除"配好了新窗口不认识 Skill"的最大体验断点，同时打开 CI 入口。
+- `log` 子命令对真实 case3 决策日志冒烟通过。
+
+**2. 占位 op 提前降级标注（plan 20 项回归）**
+- `plan.py` 增 EXECUTION 表：9 个 op 登记为 auto(4)/advisory(1)/manual-only(4)；`build_changes` 给每条变更打 `execution`/`autoExecutable`/`executionNote`。未登记 op 保守降级 manual-only，不谎称可自动。
+- `report.py` 的 `render_changes` 按三态分区着色（可自动修复/仅建议/需手动），旧 diff 无字段时按 op 名推断向后兼容。
+- README 明确排期：本届只承诺两个 ✅（replacePart/DFM-SLK 已交付）与能报类检查；5 个 ⚠️ 明确不在本届范围（PCB beta 写 API 崩溃非用法问题），FAQ 增"怎么提前知道哪些能自动改"。管理预期，减少"走到 apply 才 aborted"的挫败。
+
+**3. 最小 CI（.github/workflows/ci.yml）**
+- push/PR 到 main 自动跑 7 套纯本地回归。**修了一个 CI 假绿**：silk_checks 原依赖仓库外的 `jlc-practice_tmpcases/case5.eprj3`，CI 上不存在会静默 SKIP 返回 0；改为优先用已入库的 `examples/li-ion-555-breathing.eprj3`（与 case5 PCB sha 相同 `d096c5e7…`），找不到才回退旧路径，找不到则 FAIL 不 SKIP。
+- README 增"CI 覆盖范围（自动）/需本地客户端环境（手动）"对照表。
+
+**4. 审批门禁加固（state 25 项回归，原 19）**
+- apply 条目增 `environment`（tty/hostname/pid/python/tsMonotonic），纳入 entryHash，故篡改会被链校验发现（回归已验）；历史日志无此字段不受影响（哈希按条目自身内容算）。
+- 时间戳单调性：墙钟回拨拒绝追加；用 datetime 比较而非字符串（跨时区正确）。
+- schema 增可选 environment 定义（不入 required，兼容历史）。
+- README FAQ 补"外部审批锚定：可复制做法"——把 apply entryHash 锚到签名 commit（`-S`）或 external-ticket 审批单，附核对命令；并如实重申无密钥哈希链不防有权重写、environment 不是身份认证。
+
+**5. 规则覆盖对照 + 交付指引**
+- README 增"规则覆盖对照"表：逐维度列"查了什么/没查什么"，明确不承诺官方 Skill 的 55 条接口级规则，建议把官方 skill 作前置检查层、本作品专注"发现问题后的安全改版闭环"。
+- 验收表第 9 项演示视频降为 🟡（分镜已入库待录），README 增 6 段分镜要点；DSH 自动加载实测给出 4 步判定流程，强调独立 CLI 是不依赖该机制的兜底。
+
+**验证**：7 套回归全绿（schema 30 / state 25 / report 51 / apply 23 / silk 25 / cli 42 / plan 20）；端到端 apply 条目 environment 正确落盘（tty/hostname/pid/python/tsMonotonic）且链校验通过、external-ticket 来源可用。
+
+**仍未做（诚信边界，未声称完成）**：直接在 PCB 上编辑几何/丝印/板框仍受客户端 beta 写 API 崩溃所限；演示视频与 DSH 自动加载实测需本人/环境配合，本轮只交付分镜与步骤。

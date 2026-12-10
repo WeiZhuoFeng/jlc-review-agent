@@ -20,7 +20,7 @@
 
 | # | 立项目标 | 验收标准 | 当前状态 | 证据 |
 |---|---|---|---|---|
-| 1 | 人在回路审查 Agent：检查→方案→审批→改版→复验 | 自然语言发起检查，输出带证据的问题清单与 diff，审批后才改，改完自动复验 | ✅ **达成**：核心闭环全链实测通过（3 个入库 op：setNoConnect / importChanges / replacePart），`verify` 拿到 `passed:true` 且重开不回退；其余 5 个 op 占位、`sch.addDecap` 只出建议，属已知限制 | [闭环已打通](#闭环已打通2026-12-09)、[case3](tests/case3.md) |
+| 1 | 人在回路审查 Agent：检查→方案→审批→改版→复验 | 自然语言发起检查，输出带证据的问题清单与 diff，审批后才改，改完自动复验 | ✅ **达成**：核心闭环全链实测通过（3 个入库 op：setNoConnect / importChanges / replacePart），`verify` 拿到 `passed:true` 且重开不回退；其余 5 个 op 占位、`sch.addDecap` 只出建议，属已知限制；方案在审批前按执行能力分区标注，独立 CLI 不依赖宿主加载 | [闭环已打通](#闭环已打通2026-12-09)、[case3](tests/case3.md) |
 | 2 | 检查范围：DRC / DFM / 供应链 / 叠层阻抗 / 需求一致性 | 每项有判定依据；确定性项走规则、语义项走 LLM；证据落盘 | ✅ 达成：五项判定依据齐备（3 份规则表 + 语义层契约 + 证据落盘）；DRC/DFM 有实测证据，供应链/叠层缺真实输入时按规则输出 `indeterminate`（非失败，不推测） | [rules/](rules/)、[判定来源](skills/review/SKILL.md)、[证据目录](tests/evidence/) |
 | 3 | 改版边界：原理图级 + PCB 局部；禁止全自动布局布线与从零生成整板 | 写操作白名单机器可读，列表外一律拒绝 | ✅ 完成 | [apply.py](scripts/apply.py)、[SKILL.md](skills/review/SKILL.md) |
 | 4 | 审批门禁：显式批准、落盘可审计、可回滚 | 未批准零改动；无跳过参数；哈希链可发现朴素改写；改前快照失败回滚。**无密钥哈希链不防有权重写**，见 FAQ | ✅ 完成并通过门禁回归 | [case3](tests/case3.md)、[schema](.review/decision-log.schema.json) |
@@ -28,7 +28,7 @@
 | 6 | 平台无关：同一份 SKILL.md 跨宿主可用 | 不调用宿主专有 API、无机器绝对路径 | ✅ 完成 | [SKILL.md](skills/review/SKILL.md) 第 7 节 |
 | 7 | 开源交付物：公开仓库 + 连续 commit + 中文 README + ≥3 案例 | 仓库公开、从立项起连续 commit、README 含安装/运行/预期、3 案例可跑 | ✅ 完成（自 2026-12-08 立项起连续 commit；数量随迭代增长，详见 git log） | 本文件、[DEVLOG.md](DEVLOG.md)、[tests/](tests/) |
 | 8 | 模型验证：基于 DSH（DeepSeek）运行全部案例 | 记录模型版本、运行命令与结果 | ✅ 完成（DeepSeek-V4.1-Flash） | [三个案例](#测试案例与预期结果)、DEVLOG.md |
-| 9 | 演示视频 | 展示项目结构、检查能力、审批门禁与已知限制 | ⬜ 待录制 | 录制脚本见工作区过程文件（不入库） |
+| 9 | 演示视频 | 展示项目结构、检查能力、审批门禁与已知限制 | 🟡 分镜已入库，待本人录制 | [验收与交付指引](#验收与交付指引需本人环境配合的两项) |
 
 > 目标 1 核心闭环已打通，未实装的 5 个 op（另 `sch.addDecap` 仅建议）如实列为已知限制；目标 2 的五项判定依据齐备，其中供应链/叠层缺真实输入时按规则输出 `indeterminate`（**有判定依据但不猜测**，非失败、非隐瞒），详见「已知限制」。其余目标均可按表中证据核验。
 
@@ -157,7 +157,27 @@ lceda-pro doctor
 5. 你回"批准"或"驳回"，它才继续（驳回会带着理由回 plan 重出方案）
 ```
 
-### 路径 B：命令行（评审复现用）
+### 路径 B：独立 CLI（不依赖宿主自动加载，推荐给评审/CI）
+
+仓库根的 `jlc-review.py` 把核心链路封装成 `check / plan / approve / apply / verify / log`
+六个子命令，**不需要 DSH/WorkBuddy 自动加载 Skill**。它只做参数转发，实际判定仍由
+`scripts/` 下已通过回归的脚本完成；人工审批门禁由 `state.py` 强制，
+CLI 额外要求 `approve` 用 `human:` 主体，**没有任何 `--yes/--force` 后门**。
+
+```bash
+python jlc-review.py --help                                  # 看全部子命令
+python jlc-review.py check  --project <工程>.eprj3 --out <证据目录> --client "$(command -v lceda-pro)"
+python jlc-review.py plan   --inspect <证据目录>/inspect.json --out <证据目录> --log <log.json> --actor agent:me --proposal <提案.json>
+python jlc-review.py approve --log <log.json> --diff-hash <计划输出的diffHash> \
+    --actor human:你的名字 --approval-source human-cli --target-kind project --target-ref <工程名>   # 人工批准，agent 不得自批
+python jlc-review.py apply  --log <log.json> --diff <证据目录>/diff.json --project <工程> --snapshot <快照目录> --actor agent:me
+python jlc-review.py verify --log <log.json> --project <工程> --out <证据目录> --actor agent:me
+python jlc-review.py log    --log <log.json>                 # 只校验审批链，无需客户端
+```
+
+> 外部审批锚定：`approve` 的 `--approval-source` 支持 `external-ticket`，配合下方「外部审批锚定」做法把哈希锚到 issue/commit；`check/plan/log` 不需要客户端，可任意环境运行。
+
+### 路径 C：评审复现（原始命令）
 
 ```bash
 git clone https://github.com/WeiZhuoFeng/jlc-review-agent.git && cd jlc-review-agent
@@ -165,11 +185,22 @@ lceda-pro open --path <你的工程>.eprj3
 lceda-pro doctor        # 期望 ok:true / connected:true / versionMatch:true
 # 具体检查命令见「审查 Skill → 运行」，按你的工程路径替换参数
 python tests/schema_checks.py .review/decision-log.schema.json   # 30 项断言
-python tests/state_checks.py                                     # 19 项状态与门禁用例
+python tests/state_checks.py                                     # 25 项状态/门禁/环境上下文/时间戳用例
 python tests/report_checks.py                                    # 51 项报告回归断言
 python tests/apply_checks.py                                     # 23 项 apply 回归
 python tests/silk_checks.py                                      # 25 项 DFM-SLK 回归（无需客户端）
+python tests/cli_checks.py                                       # 42 项独立 CLI 路由/防后门回归
+python tests/plan_checks.py                                      # 20 项执行能力标注/报告分区回归
 ```
+
+#### CI 覆盖范围（自动）与需本地客户端的环境（手动）
+
+| 范围 | 脚本 | 是否需嘉立创客户端 | 运行方式 |
+|---|---|---|---|
+| 结构/状态机/apply/报告/丝印/CLI/方案标注 | 上面 7 套 `tests/*_checks.py` | ❌ 不需要（纯标准库 + 本地文件） | **CI 强制**：push/PR 到 `main` 时由 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) 自动跑；本地也可手动跑 |
+| 真实 EDA 落盘（setNoConnect/importChanges/replacePart） | `tests/case1.md` ~ `case4.md` | ✅ 需要 `lceda-pro` + 官方 bridge | **手动**：客户端环境不具备，CI 不跑；实测数字见各 case 文档与 `tests/evidence/` |
+
+丝印回归用已入库的 `examples/li-ion-555-breathing.eprj3`（与历史 `case5` 的 PCB sha 相同）作 fixture，CI checkout 后能真跑 25 项，不会静默跳过造成假绿。
 
 ### 两个必读说明
 
@@ -192,17 +223,37 @@ python tests/silk_checks.py                                      # 25 项 DFM-SL
 | ⚠️ 只能报（占位） | `sch.fixNetLabel`、`pcb.silkAvoid`、`pcb.edgeFit`、`pcb.keepout` | 未实现 | 走到会拒绝执行并回滚、记 `aborted`，**不假装成功** |
 | ⛔ 直接拒 | 白名单外的一切操作 | 拒绝 | `plan.py` 的 `OPS` 与 `apply.py` 的 `ALLOWED_OPS` 双重白名单；无 `--force` / `--yes` / `--skip-approve` 后门 |
 
+### 规则覆盖对照：查了什么、没查什么（对标官方 Skill）
+
+为避免"看起来什么都能查"的误解，明确当前确定性规则的覆盖面——本作品**不声称**覆盖官方 `easyeda-schematic-review-skill` 的接口级规则集（其一号称约 55 条：I2C 上拉、复位电路、BOOT 悬空、晶振负载电容、USB-C CC 等）。本作品的定位是**通用 DFM + 人在回路的安全改版闭环**，接口级电气规则由 LLM 语义层按 prompts 灵活判断，**不是确定性规则引擎**。
+
+| 维度 | 本作品实际覆盖 | 判定强度 | 未覆盖 / 与本作品无关 |
+|---|---|---|---|
+| DRC（设计规则） | 以客户端 `pcb_Drc.check(true,false,false)` 布尔值为唯一判定 | 确定性（客户端） | 本地 `drc.js` 仅 AABB 近似、advisory，不作判定 |
+| DFM 几何 | `DFM-SLK` 丝印压焊盘（`rules/dfm.json` 阈值，封装局部坐标） | 确定性脚本（`deterministic-script`） | 圆弧段跳过计数；线宽/间距/孔径/板边距等 DFM-CLR/TRK/EDG/DRL 与 DRC 重叠，仅作线索 |
+| 角度 | DFM-ANG（< 阈值锐角） | 风格建议，不构成不通过 | 60°/75° 合法 |
+| 网表一致性 | 原理图↔PCB 网表比对，驱动 `pcb.importChanges` | 确定性（比对 + 落盘 sha） | — |
+| 去耦电容 | `decap.py` 基于网表报缺去耦的电源引脚 | 建议（suggest-only），不写工程 | 不自动放置（Unique ID 关联未解） |
+| 交付物 | 扩展名/容器格式一致性检查 | 确定性脚本 | — |
+| 叠层与阻抗 | `rules/stackup.json` 声明目标与所需证据 | **待人工确认**（数据不足时如实报 indeterminate） | 不自动填叠层/算阻抗 |
+| 供应链 | `rules/supply-chain.json` | **快照为空，不推荐料号** | 候选料号推荐、替代料都不做 |
+| 接口级电气规则（I2C/复位/BOOT/晶振/USB-C CC…） | 无确定性规则；交给 LLM 语义层按上下文分析 | 语义判断（非确定性），结论需人工确认 | **不承诺覆盖官方 Skill 的 55 条**；需要时可把官方 `easyeda-schematic-review-skill` 作为前置检查层与本作品串联（本作品专注"发现问题后的安全改版闭环"） |
+
+> 这张表是"查了什么/没查什么"的诚实清单：本作品的差异化在**可写入 + 审批门禁 + 回滚**，不在规则条数；确定性覆盖面刻意做窄、做实， wider 的语义问题如实标为待确认。
+
 ### 能力路线图（哪些会从 ⚠️ 变 ✅）
 
-| 操作 | 目标状态 | 前置条件 | 计划 |
+| 操作 | 目标状态 | 前置条件 | 排期（明确边界） |
 |---|---|---|---|
-| `sch.replacePart` | ✅ 已能改（受限，已实测） | 提案提供 `libraryUuid`+`name` | 本机实测通过（见 `tests/case4.md`）：成功 R1→10K 落盘、失败 `REPLACE_REJECTED` 零改动 |
-| `sch.addDecap` | ⚠️ 建议 → ✅ 半自动 | `add` 的 Unique ID 与 PCB 关联方案 | 先做建议（已完成），再评估 `add` 的关联修复 |
-| `sch.fixNetLabel` | ⚠️ 占位 → ✅ | 网络重命名的跨页引用一致性 | 未排期 |
-| `DFM-SLK` 丝印压焊盘检测 | ✅ 已能报（只读，已实测） | 判定已落地；自动改丝印仍受客户端 beta API 所限 | `scripts/pcb_silk.py` 已交付，见 `tests/silk_checks.py` |
-| `pcb.silkAvoid` / `pcb.edgeFit` / `pcb.keepout` | ⚠️ 占位 → ✅ | 几何计算 + 可回滚的 PCB 局部写入 | 自动改仍未排期（需官方修复 beta 写 API） |
-| 供应链候选料号推荐 | — | **先采集 `rules/supply-chain.json` 快照** | 数据为空前不做推荐 |
+| `sch.replacePart` | ✅ 已能改（受限，已实测） | 提案提供 `libraryUuid`+`name` | 已交付（见 `tests/case4.md`） |
+| `DFM-SLK` 丝印压焊盘检测 | ✅ 已能报（只读，已实测） | 判定已落地；自动改丝印仍受客户端 beta API 所限 | 已交付（`scripts/pcb_silk.py`，见 `tests/silk_checks.py`） |
+| `sch.addDecap` | ⚠️ 建议 →（本届内不承诺半自动） | `add` 会改 Unique ID、破坏与 PCB 关联，缺可靠修复方案 | **本届赛事范围内维持"只出建议"**；半自动改版列为赛后 TODO |
+| `sch.fixNetLabel` | ⚠️ 占位 | 跨页网络引用一致性需权威 API，社区无可靠先例 | **明确不在本届赛事范围内** |
+| `pcb.silkAvoid` / `pcb.edgeFit` / `pcb.keepout` | ⚠️ 占位 | 客户端 beta 写 API 在 `pcb_PrimitiveString.create/modify` 崩溃（CLI/GUI/参数调整均复现），非用法问题 | **明确不在本届赛事范围内**；待官方修复 beta API 后重启评估 |
+| 供应链候选料号推荐 | — | **先采集 `rules/supply-chain.json` 快照** | 数据为空前不做推荐，本届内不承诺 |
 
+> **排期口径（2026-12-11）**：本届赛事只承诺上表两个 ✅（已交付）与"能报"类确定性检查；所有 ⚠️ 项都不会在本届内变成 ✅。方案与报告会在审批前用 `execution` 字段明确标注哪些可自动、哪些需手动，避免"走到最后一步才被拒"。
+>
 > 原则：**每一步都先"能报"再"能改"，且始终保留人工审批**；未实测的能力一律标 ⚠️，不提前写成 ✅。
 
 按审查维度的能力边界：
@@ -258,7 +309,10 @@ python scripts/pcb_silk.py --project <你的工程>.eprj3 --json
 A：恰恰相反。缺判定所需的通道或数据时（如客户端未连接、供应链快照为空、工程未声明叠层），如实报"不可判定"是**正确行为**，不是失败。HTML 报告的"待人工确认"区块会列出缺什么、怎么补数据。
 
 **Q：为什么某个 op 报"未实现"？**
-A：见上方能力矩阵。那 5 个 op 是明确的占位（`sch.addDecap` 只出建议、不写工程），走到会拒绝并回滚、记 `aborted`，不会假装成功。这是诚信红线，不是 bug。
+A：见上方能力矩阵。那 5 个 op 是明确的占位（`sch.addDecap` 只出建议、不写工程）。从 2026-12-11 起，**方案（diff.json）给每条变更打执行能力标记**，HTML 报告在审批前就把方案分区为「可自动修复」与「仅建议/需手动操作」——你不用走到 `apply` 才失望。即便误批准了占位项，`apply` 也会拒绝并回滚、记 `aborted`，绝不假装成功。这是诚信红线，不是 bug。
+
+**Q：哪些能自动改、哪些只能手动？我怎么提前知道？**
+A：看 diff.json 每条变更的 `execution` 字段（`auto` / `advisory` / `manual-only`）与 `autoExecutable` 布尔值；HTML 报告「三、改版方案」按这三态分区着色。只有 `auto`（当前 4 个 op）会写工程，其余一律只出建议或提示手动。
 
 **Q：为什么 `doctor` 三项不全绿就没有结论？**
 A：本作品的 DRC 判定**只认客户端** `pcb_Drc.check(true,false,false)` 的布尔值；本地 `drc.js` 是 AABB 近似，只作线索、`advisory`，不参与判定。客户端连不上时无法给出确定结论。
@@ -276,7 +330,64 @@ A：不能。`lceda-pro` 是连接**本机 GUI 客户端**的 CLI，`doctor` 要
 A：不用。示例工程只是给你试手和评审复现用的；检查你自己的板只需把路径换成你的 `.eprj3`。
 
 **Q：哈希链能"防篡改"吗？批准人写 `human:xxx` 就代表真人批准了吗？**
-A：要说清边界，避免夸大：`entryHash`/`prevHash` 是无密钥 SHA-256，能发现**朴素改写**（改了内容没重算哈希）和删条目、重排；但**不防**拿到文件写权限后"改内容 + 从该条起重算整条链"的有意重写，`state.py check` 仍会通过。同理，`approvedBy: human:xxx` 只是格式校验，CLI 没有身份认证，能执行命令的人都能写任意人名——本门禁防的是"漏批 / 跳批 / agent 写 agent:self"，**不防伪造批准**。需要抗抵赖时，请配合外部证据：批准的聊天记录截图、签名 commit、CI 审批单。要校验证据文件本身没被换过，用 `python scripts/state.py check --log <log> --verify-evidence`，它会重算每条 evidence 的 sha256。
+A：要说清边界，避免夸大：`entryHash`/`prevHash` 是无密钥 SHA-256，能发现**朴素改写**（改了内容没重算哈希）和删条目、重排；但**不防**拿到文件写权限后"改内容 + 从该条起重算整条链"的有意重写，`state.py check` 仍会通过。同理，`approvedBy: human:xxx` 只是格式校验，CLI 没有身份认证，能执行命令的人都能写任意人名——本门禁防的是"漏批 / 跳批 / agent 写 agent:self"，**不防伪造批准**。需要抗抵赖时，请配合外部证据。从 2026-12-11 起 `apply` 条目额外记录 `environment`（tty/hostname/pid/ python/tsMonotonic）且纳入哈希链，并拒绝墙钟回拨——这仍不是身份认证，只是提高伪造心理成本与事后追溯颗粒度。
+
+要校验证据文件本身没被换过，用 `python scripts/state.py check --log <log> --verify-evidence`，它会重算每条 evidence 的 sha256。
+
+#### 外部审批锚定：可复制的具体做法
+
+把批准那一步的 `entryHash` 锚到仓库外的可信载体，之后任何"改内容+重算链"都无法同时改掉锚点：
+
+```bash
+# 1) 取出 apply 条目的 entryHash（批准落盘后立刻取）
+EH=$(python -c "import json,sys; d=json.load(open(sys.argv[1])); \
+  print([e for e in d['entries'] if e['state']=='apply'][-1]['entryHash'])" <你的decision-log.json>)
+
+# 2a) 锚到签名 commit message（推荐：GitHub 上带署名、有时间戳）
+git commit --allow-empty -S -m "approve(diff): $EH"   # -S 需配好 GPG 签名密钥
+
+# 2b) 或锚到内部审批单 / issue：把 $EH 原文贴到评论里，审批来源填 external-ticket：
+python jlc-review.py approve --log <log> --diff-hash <diffHash> \
+  --actor human:<你的id> --approval-source external-ticket \
+  --target-kind project --target-ref <工程名>
+
+# 3) 事后核对：链里的 entryHash 必须与锚点一致
+python scripts/state.py check --log <log>
+python -c "import json,sys; d=json.load(open(sys.argv[1])); \
+  print([e for e in d['entries'] if e['state']=='apply'][-1]['entryHash'])" <你的decision-log.json>
+```
+
+> 若不用 GPG，`git commit --allow-empty -m "approve(diff): $EH"` 也能留下平台侧时间戳；但无签名的 commit 作者可伪造，强度低于 `-S`。锚定是把"链内哈希"绑到"链外信用"，不是给哈希链加密钥。
+
+## 验收与交付指引（需本人/环境配合的两项）
+
+### 演示视频（验收表第 9 项，待录）
+
+目标：3 分钟内让评审看到「核心闭环如何跑通」，重点是可信证据而非口播。建议分镜（录屏工具任选，OBS / 系统自带均可）：
+
+| 段落 | 画面 | 时长 |
+|---|---|---|
+| 1. 项目结构 | `git log --oneline -5` + `ls`，展示连续 commit 与目录 | 20s |
+| 2. 检查 | `python jlc-review.py check --project examples/li-ion-555-breathing.eprj3 …` 输出 `inspect.json`，指出 `dfmSilk` 真阳性 | 40s |
+| 3. 方案与提前标注 | 打开 HTML 报告「三、改版方案」，展示「可自动修复 / 需手动」分区 | 30s |
+| 4. 审批门禁 | 演示未批准直接 apply 被拒；再由人写 `approve`（`human:`）落盘，展示 `environment` 字段与 diffHash | 40s |
+| 5. 改版与复验 | `apply` 落盘前后 `sha256`/`size` 对比 → `verify` 拿到 `passed:true` | 40s |
+| 6. 已知限制 | 能力矩阵一屏：5 个占位 op + 明确排期 | 10s |
+
+要点：录屏中把 `tests/evidence/case3/report.html` 打开停留几秒，比念数字更有说服力；如实展示 `indeterminate`/`aborted` 的正确行为，不要剪掉。
+
+### DSH 自动加载行为实测（消除"装好了用不了"）
+
+本作品不依赖宿主自动加载——独立 CLI（`python jlc-review.py`）在任何宿主下都能跑。若仍想确认 DSH 对话式用法，按下面实测一次并记录：
+
+1. 跑 `install/install-skill.ps1`（或 `.sh`），确认 `~/.workbuddy/skills/reviews/SKILL.md` 与 `_repo-pointer.json` 已生成。
+2. **开一个全新对话窗口**（不是当前窗口），直接问："审查 Skill 加载了吗？"，不要粘贴 `START_PROMPT.txt`。
+3. 判断：
+   - 若新窗口能直接识别并按 `inspect→plan→await_confirm→apply→verify` 走 → 自动加载生效，写入 README 安装步骤。
+   - 若新窗口不认识该 Skill → **确认不自动加载**；把 `install/START_PROMPT.txt` 的粘贴动作从"常见坑"提升为安装流程正式一步（每个新窗口粘一次）。
+4. 把实测结论（DSH 版本、是否自动加载）回填本 README 与 DEVLOG，避免"是否自动加载尚未确认"长期悬置。
+
+> 无论实测结果如何，独立 CLI 都是不依赖该机制的兜底入口。
 
 ## 官方工具链参考（构造/导出工程用）
 
@@ -348,12 +459,14 @@ node scripts/eda.js run --dir <project>.eprj3 --file export.js --pcb --save
 .
 ├── README.md
 ├── DEVLOG.md          # 从项目启动起的真实连续记录（评审用）
+├── jlc-review.py      # 独立 CLI 入口（check/plan/approve/apply/verify/log，不依赖宿主加载）
 ├── .gitignore
+├── .github/workflows/ # CI：push/PR 自动跑 7 套纯本地回归
 ├── skills/            # 对官方 Skill 的封装与调用约定
 ├── rules/             # 审查规则（硬指标：DRC/ERC/网表类）
 ├── scripts/           # 可执行脚本（构造、检查、导出）
-├── tests/             # 可运行测试案例
-├── examples/          # 示例工程与最小复现
+├── tests/             # 可运行测试案例 + 7 套回归脚本
+├── examples/          # 示例工程与最小复现（含丝印测试 fixture）
 ├── install/           # 一键安装 + Skill 自动加载脚本（探测路径，不写死绝对路径）
 └── .review/           # 审查结果、diff 与审批记录（运行期产物）
 ```
@@ -367,7 +480,7 @@ node scripts/eda.js run --dir <project>.eprj3 --file export.js --pcb --save
 - [x] 工程数据路线拍板（本地 `.eprj3`）
 - [x] 仓库脚手架与记录归档
 - [x] 只读检查器（规则引擎部分，含 DFM/交付物检查）
-- [x] 改版 diff 生成与审批状态机（7 状态 + 哈希链，30/19/51/23/25 项五层自检通过）
+- [x] 改版 diff 生成与审批状态机（7 状态 + 哈希链，七套自检 30/25/51/23/25/42/20 项全通过，CI 自动跑）
 - [x] 写入白名单与快照/回滚骨架
 - [x] ≥3 个可运行测试案例（真实工程实跑）
 - [ ] LLM 语义审查层（需求一致性判定）
@@ -413,12 +526,14 @@ scripts/
 ├── report.py                 # 证据 JSON → 单页 HTML 报告（只读，含待确认+审批时间线）
 └── _drc_probe.js             # 客户端 DRC 探测（供 eda.js run 执行）
 tests/
-├── case1.md ~ case3.md       # 三个可运行案例
+├── case1.md ~ case4.md       # 四个可运行案例（case4 为 replacePart 实测）
 ├── schema_checks.py          # 审批链 schema 结构断言（30 项）
-├── state_checks.py           # 状态机与门禁 19 个正反用例
-├── report_checks.py          # 报告诚信/健壮性回归（51 项，含丝印渲染）
+├── state_checks.py           # 状态机/门禁/环境上下文/时间戳 25 个正反用例
+├── report_checks.py          # 报告诚信/健壮性回归（51 项，含丝印渲染与执行能力分区）
 ├── apply_checks.py           # apply 白名单/replacePart 回归（23 项）
 ├── silk_checks.py            # DFM-SLK 丝印检测回归（25 项，纯本地无客户端）
+├── cli_checks.py             # 独立 CLI 路由/防后门回归（42 项）
+├── plan_checks.py            # 执行能力标注/报告分区回归（20 项）
 └── evidence/                 # 运行证据（含成功链与各轮失败归档，JSON 文本）
 ```
 
@@ -487,11 +602,13 @@ python scripts/verify.py --log tests/evidence/decision-log.json \
 
 ```bash
 python tests/schema_checks.py .review/decision-log.schema.json   # 约束 schema 结构（30 项断言）
-python tests/state_checks.py                                     # 状态机与门禁正反用例（19 项）
+python tests/state_checks.py                                     # 状态机/门禁/环境上下文/时间戳（25 项）
 python tests/report_checks.py                                    # 报告诚信/健壮性回归（51 项）
 python tests/apply_checks.py                                     # apply 白名单/replacePart 回归（23 项）
 python tests/silk_checks.py                                      # DFM-SLK 丝印检测回归（25 项，无需客户端）
-python -m py_compile scripts/*.py                                # 脚本语法（bash/Git Bash；PowerShell 不展开 *，需 python -m py_compile scripts\apply.py scripts\report.py ...）
+python tests/cli_checks.py                                       # 独立 CLI 路由/防后门回归（42 项）
+python tests/plan_checks.py                                      # 执行能力标注/报告分区回归（20 项）
+python -m py_compile scripts/*.py jlc-review.py                   # 脚本语法（bash/Git Bash；PowerShell 不展开 *，需逐个列出）
 ```
 
 `tests/schema_checks.py` 校验 `.review/decision-log.schema.json` 的关键约定：7 状态白名单、`rejected → plan`、`apply` 必带批准、`ts` 带时区、路径为仓库相对、`entryHash`/`prevHash` 哈希链。改动 schema 后应先跑它。
@@ -504,7 +621,7 @@ python -m py_compile scripts/*.py                                # 脚本语法�
 
 - 运行时证据落 `tests/evidence/<case>/`：`inspect.json`、`diff.json`、`decision-log.json`、`client-drc.raw.json`、`verify.json`、`apply-summary.json`（后者为 DEVLOG 转录，非运行时落盘）
 - `decision-log.json` 的 `entries[]` **只追加**：`seq` 连续 + `entryHash`/`prevHash` 哈希链，由 `scripts/state.py` 校验
-- `apply` 必须带 `approvedBy: human:<id>` 且 `approvalSource` 在 schema 枚举内——`state.py append` 与 `apply.py` 都会校验。**边界要说清**：CLI 没有身份认证，`human:` 只是格式约束，能敲命令的人都可以写 `human:任意名`；本门禁防的是"漏批/跳批/agent 自己写 agent:self"，**不防**有权访问文件系统者伪造批准。需要抗抵赖时应配合外部审批记录（聊天截图 / 签名 commit）。
+- `apply` 必须带 `approvedBy: human:<id>` 且 `approvalSource` 在 schema 枚举内——`state.py append` 与 `apply.py` 都会校验；`apply` 条目另记 `environment`（tty/hostname/pid/python/tsMonotonic，纳入哈希链）并拒绝墙钟回拨。**边界要说清**：CLI 没有身份认证，`human:` 只是格式约束，能敲命令的人都可以写 `human:任意名`；`environment` 只是提高伪造心理成本、不是认证。本门禁防的是"漏批/跳批/agent 自己写 agent:self"，**不防**有权访问文件系统者伪造批准。需要抗抵赖时应配合外部审批锚定（见 FAQ「外部审批锚定：可复制的具体做法」）。
 - `verify` 先把 `verify.json` 落盘，再把它的 `sha256` 写进状态条目的 `evidence`，判定可回溯到原始证据
 - `apply` 前必做工程快照，失败回滚
 

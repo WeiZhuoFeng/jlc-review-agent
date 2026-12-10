@@ -46,10 +46,15 @@ def tmp_project(src):
 
 
 def main():
-    case5 = os.path.normpath(os.path.join(HERE, '..', '..', 'jlc-practice_tmpcases', 'case5.eprj3'))
-    if not os.path.isdir(case5):
-        print('SKIP: fixture case5.eprj3 不存在: %s' % case5)
-        return 0
+    # 优先用已入库的 examples 工程（与历史 case5 PCB sha 完全相同），保证 CI
+    # checkout 后能真跑这 25 项，而不是静默 SKIP 造成假绿；找不到时回退旧路径。
+    candidates = [
+        os.path.join(ROOT, 'examples', 'li-ion-555-breathing.eprj3'),
+        os.path.normpath(os.path.join(HERE, '..', '..', 'jlc-practice_tmpcases', 'case5.eprj3')),
+    ]
+    case5 = next((p for p in candidates if os.path.isdir(p)), None)
+    if case5 is None:
+        raise SystemExit('FAIL: 找不到丝印测试 fixture（已试：%s）' % ', '.join(candidates))
     rules = os.path.join(ROOT, 'rules', 'dfm.json')
 
     print('== 1. 真实工程判定 ==')

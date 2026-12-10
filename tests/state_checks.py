@@ -92,6 +92,21 @@ def main():
                   '--state', 'verify', '--from', 'apply', '--actor', 'agent:test',
                   '--target-kind', 'pin', '--target-ref', 'U1.6')
 
+        # 正例：apply 条目带审批环境上下文，且字段纳入哈希链。
+        data = json.load(open(log, encoding='utf-8'))
+        apply_entry = [e for e in data['entries'] if e['state'] == 'apply'][-1]
+        env = apply_entry.get('environment') or {}
+        for key in ('tty', 'hostname', 'pid', 'python', 'tsMonotonic'):
+            assert key in env, 'apply.environment 缺字段 %s' % key
+        assert env['tsMonotonic'] is True, '正常追加应 tsMonotonic=true'
+        # 篡改 environment 必须破坏 entryHash → check 失败
+        tampered_env = os.path.join(tmp, 'tampered-env-log.json')
+        d2 = json.load(open(log, encoding='utf-8'))
+        [e for e in d2['entries'] if e['state'] == 'apply'][-1]['environment']['hostname'] = 'forged'
+        json.dump(d2, open(tampered_env, 'w', encoding='utf-8'), ensure_ascii=False, indent=2)
+        expect_fail('tamper-environment', 'check', '--log', tampered_env, '--schema', SCHEMA)
+        PASS += 1
+
         # 反例 3：非法状态转换（verify -> apply 不允许）
         expect_fail('illegal-transition', 'append', '--log', log, '--schema', SCHEMA,
                     '--state', 'apply', '--from', 'verify', '--actor', 'agent:test',
@@ -155,6 +170,17 @@ def main():
                     '--schema', SCHEMA, '--verify-evidence')
         # 不带 --verify-evidence 时仍只看链，保持向后兼容
         expect_ok('evidence-skip-by-default', 'check', '--log', fake_ev, '--schema', SCHEMA)
+
+        # 时间戳单调性：回拨拒绝、相同秒允许、跨时区正确比较。
+        assert st.ts_monotonic([], '2026-12-11T00:00:00+08:00') is True, '空链单调'
+        assert st.ts_monotonic([{'ts': '2026-12-11T00:00:00+08:00'}],
+                               '2026-12-11T00:00:00+08:00') is True, '同秒允许'
+        assert st.ts_monotonic([{'ts': '2026-12-11T00:00:00+08:00'}],
+                               '2026-12-10T23:00:00+08:00') is False, '回拨拒绝'
+        # 跨时区：08:00 的 01:00 = UTC 的 17:00(前一日)，后者更大 → 单调
+        assert st.ts_monotonic([{'ts': '2026-12-11T01:00:00+08:00'}],
+                               '2026-12-10T18:00:00Z') is True, '跨时区比较用 datetime'
+        PASS += 4
 
         print('STATE CHECKS PASSED (%d cases)' % PASS)
     finally:

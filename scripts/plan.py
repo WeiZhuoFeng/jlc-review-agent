@@ -34,6 +34,45 @@ OPS = {
     'pcb.importChanges': '把原理图变更同步到 PCB（消除 Import Changes 网表不一致）',
 }
 
+# 执行能力标注：在 plan/审批阶段就告诉用户每条变更能否自动落盘，
+# 而不是走到 apply 才 aborted（第二轮评审 P1）。三态：
+#   auto        —— 可自动落盘（已实测）
+#   advisory    —— 只出建议，不改工程
+#   manual-only —— 占位，当前不可自动执行，需用户在 EDA 里手动操作
+# 值：(mode, autoExecutable, 面向用户的说明)。此表与 apply.py 的 ALLOWED_OPS 对应，
+# 新增 op 时两处都要登记；未登记的 op 一律按「不可自动」处理，保守降级。
+EXECUTION = {
+    'sch.setNoConnect': ('auto', True, '可自动落盘（实测通过）'),
+    'sch.replacePart': ('auto', True, '可自动落盘（受限：提案须提供 libraryUuid+name）'),
+    'pcb.importChanges': ('auto', True, '可自动落盘（须显式 save，以磁盘 sha/size 为准）'),
+    'deliverable.rename': ('auto', True, '可自动执行（非工程文件改动）'),
+    'sch.addDecap': ('advisory', False,
+                     '只出放置建议，不改工程；需手动加电容并修复与 PCB 的 Unique ID 关联'),
+    'sch.fixNetLabel': ('manual-only', False,
+                       '当前不可自动执行，需在 EDA 中手动改网络标签并核对跨页引用'),
+    'pcb.silkAvoid': ('manual-only', False,
+                      '当前不可自动执行（客户端 beta 写 API 不可用），需手动调整丝印'),
+    'pcb.edgeFit': ('manual-only', False,
+                    '当前不可自动执行（客户端 beta 写 API 不可用），需手动调整板框'),
+    'pcb.keepout': ('manual-only', False,
+                    '当前不可自动执行（客户端 beta 写 API 不可用），需手动调整 keepout'),
+}
+
+
+def annotate_execution(changes: list) -> list:
+    """给每条变更写入执行能力字段（在计算 diffHash 之前调用）。
+
+    字段随 diff.json 一起落盘，apply 重算 diffHash 时读同一份文件，故哈希一致。
+    """
+    for ch in changes:
+        mode, auto, note = EXECUTION.get(
+            ch.get('op'), ('manual-only', False, '未登记执行能力，按不可自动执行处理'))
+        ch['execution'] = mode
+        ch['autoExecutable'] = auto
+        ch['executionNote'] = note
+    return changes
+
+
 # 可由 inspect 结果自动推导的变更
 DERIVED = {
     'extension-mismatch': {
@@ -74,7 +113,7 @@ def build_changes(inspect: dict, proposal: dict | None) -> list:
             'rationale': rule['note'],
         })
 
-    return changes
+    return annotate_execution(changes)
 
 
 def main(argv=None) -> int:

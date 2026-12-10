@@ -154,16 +154,55 @@ def render_silk(inspect) -> str:
     return "\n".join(out)
 
 
+# 执行能力分区的展示文案。auto 可逆地自动落盘；其余都是「仅建议/需手动」，
+# 必须在审批前就让工程师看到，避免走到 apply 才 aborted（第二轮评审 P1）。
+_EXEC_LABEL = {
+    "auto": ('badge ok', "可自动修复"),
+    "advisory": ('badge warn', "仅建议（不写工程）"),
+    "manual-only": ('badge warn', "需手动操作（当前不可自动执行）"),
+}
+# 旧 diff 没有 execution 字段时按 op 名保守推断，宁可标成需手动，也不谎称可自动。
+_AUTO_OPS_FALLBACK = {
+    "sch.setNoConnect", "sch.replacePart", "pcb.importChanges", "deliverable.rename",
+}
+_ADVISORY_OPS_FALLBACK = {"sch.addDecap"}
+
+
+def _execution_of(ch: dict) -> str:
+    mode = ch.get("execution")
+    if mode in _EXEC_LABEL:
+        return mode
+    op = ch.get("op")
+    if op in _AUTO_OPS_FALLBACK:
+        return "auto"
+    if op in _ADVISORY_OPS_FALLBACK:
+        return "advisory"
+    return "manual-only"
+
+
 def render_changes(changes) -> str:
     if not changes:
         return '<p class="muted">未提供 diff.json，无改版方案可展示。</p>'
-    out = ["<table><tr><th>#</th><th>操作</th><th>目标</th><th>依据</th></tr>"]
+
+    groups = {"auto": [], "advisory": [], "manual-only": []}
     for i, ch in enumerate(changes, 1):
-        target = ch.get("target") or {}
-        ref = "%s: %s" % (target.get("kind", ""), target.get("ref", ""))
-        out.append("<tr><td>%d</td><td><code>%s</code></td><td>%s</td><td>%s</td></tr>" % (
-            i, esc(ch.get("op")), esc(ref.strip(": ")),
-            esc(ch.get("rationale") or ch.get("note"))))
+        groups[_execution_of(ch)].append((i, ch))
+
+    out = []
+    out.append('<p class="note">改版方案按执行能力分区：<b>可自动修复</b>经批准后由白名单'
+               '写入并复验；<b>仅建议/需手动</b>当前不会自动改工程，请在 EDA 中手动处理。'
+               '两者都停在 await_confirm 等待批准。</p>')
+    out.append("<table><tr><th>#</th><th>操作</th><th>目标</th><th>执行能力</th><th>依据 / 说明</th></tr>")
+    for mode in ("auto", "advisory", "manual-only"):
+        cls, label = _EXEC_LABEL[mode]
+        for i, ch in groups[mode]:
+            target = ch.get("target") or {}
+            ref = "%s: %s" % (target.get("kind", ""), target.get("ref", ""))
+            reason = ch.get("executionNote") or ch.get("rationale") or ch.get("note") or ""
+            out.append("<tr><td>%d</td><td><code>%s</code></td><td>%s</td>"
+                       "<td><span class=\"%s\">%s</span></td><td>%s</td></tr>" % (
+                           i, esc(ch.get("op")), esc(ref.strip(": ")),
+                           cls, label, esc(reason)))
     out.append("</table>")
     return "\n".join(out)
 

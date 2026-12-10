@@ -1,0 +1,113 @@
+"""回归断言：plan 执行能力标注 + 报告分区展示。
+
+用法（仓库根目录）：
+    python tests/plan_checks.py
+
+纯本地用例，不启动客户端，锁：
+  - build_changes 给每条变更打 execution/autoExecutable/executionNote
+  - 9 个白名单 op 全部登记，auto 仅 4 个，其余降级为 advisory/manual-only
+  - 未知 op 保守降级为不可自动（不会谎称可改）
+  - 报告 render_changes 分区展示「可自动修复」与「需手动」，并对旧 diff 向后兼容
+"""
+import importlib.util
+import os
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SCRIPTS = os.path.join(ROOT, 'scripts')
+sys.path.insert(0, SCRIPTS)
+import plan  # noqa: E402
+
+
+def load_report():
+    spec = importlib.util.spec_from_file_location('report_mod', os.path.join(SCRIPTS, 'report.py'))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+report = load_report()
+CHECKS = 0
+
+
+def check(cond, msg):
+    global CHECKS
+    CHECKS += 1
+    if not cond:
+        raise AssertionError(msg)
+
+
+def test_annotate():
+    proposal = {'changes': [
+        {'op': 'sch.setNoConnect', 'target': {'kind': 'pin', 'ref': 'U1.6'}, 'params': {}, 'rationale': 'r'},
+        {'op': 'pcb.silkAvoid', 'target': {'kind': 'pad', 'ref': 'R1.1'}, 'params': {}, 'rationale': 'r'},
+        {'op': 'sch.addDecap', 'target': {'kind': 'part', 'ref': 'U2'}, 'params': {}, 'rationale': 'r'},
+    ]}
+    changes = plan.build_changes({}, proposal)
+    by_op = {c['op']: c for c in changes}
+    check(by_op['sch.setNoConnect']['execution'] == 'auto', 'setNoConnect 标 auto')
+    check(by_op['sch.setNoConnect']['autoExecutable'] is True, 'setNoConnect autoExecutable=true')
+    check(by_op['pcb.silkAvoid']['execution'] == 'manual-only', 'silkAvoid 标 manual-only')
+    check(by_op['pcb.silkAvoid']['autoExecutable'] is False, 'silkAvoid autoExecutable=false')
+    check('手动' in by_op['pcb.silkAvoid']['executionNote'], 'silkAvoid 说明含"手动"')
+    check(by_op['sch.addDecap']['execution'] == 'advisory', 'addDecap 标 advisory')
+    for c in changes:
+        check(c.get('executionNote'), '%s 有向用户说明' % c['op'])
+
+
+def test_all_ops_registered():
+    expected = set(plan.OPS) | {'deliverable.rename'}
+    check(expected <= set(plan.EXECUTION), '所有 plan OPS + deliverable.rename 都在 EXECUTION 登记')
+    auto_ops = {op for op, v in plan.EXECUTION.items() if v[1] is True}
+    check(auto_ops == {'sch.setNoConnect', 'sch.replacePart', 'pcb.importChanges', 'deliverable.rename'},
+          '仅 4 个 op 可自动：%s' % sorted(auto_ops))
+
+
+def test_unknown_conservative():
+    proposal = {'changes': [
+        {'op': 'mystery.futureOp', 'target': {'kind': 'project', 'ref': 'x'}, 'params': {}},
+    ]}
+    # plan.build_changes 会先校验 OPS 白名单，未知 op 会 SystemExit；
+    # 这里直接测 annotate_execution 的保守降级。
+    out = plan.annotate_execution([{'op': 'mystery.futureOp'}])
+    check(out[0]['execution'] == 'manual-only', '未登记 op 降级为 manual-only')
+    check(out[0]['autoExecutable'] is False, '未登记 op 不可自动')
+
+
+def test_report_partition():
+    changes = [
+        {'op': 'sch.setNoConnect', 'execution': 'auto', 'target': {'kind': 'pin', 'ref': 'U1.6'}},
+        {'op': 'pcb.keepout', 'execution': 'manual-only', 'autoExecutable': False,
+         'executionNote': '需手动调整 keepout', 'target': {'kind': 'pad', 'ref': 'R1.1'}},
+    ]
+    html = report.render_changes(changes)
+    check('可自动修复' in html, '报告含"可自动修复"分区')
+    check('需手动操作' in html, '报告含"需手动操作"分区')
+    check('badge ok' in html and 'badge warn' in html, '两种徽章都渲染')
+    check('需手动调整 keepout' in html, '报告显示手动说明')
+
+
+def test_report_backcompat():
+    # 旧 diff 无 execution 字段：按 op 名推断，不崩、不谎称可自动
+    changes = [
+        {'op': 'sch.setNoConnect', 'target': {'kind': 'pin', 'ref': 'U1.6'}},
+        {'op': 'pcb.edgeFit', 'target': {'kind': 'pad', 'ref': 'R1.1'}},
+    ]
+    html = report.render_changes(changes)
+    check(report._execution_of(changes[0]) == 'auto', '旧 diff setNoConnect 推断 auto')
+    check(report._execution_of(changes[1]) == 'manual-only', '旧 diff edgeFit 推断 manual-only')
+    check('可自动修复' in html, '旧 diff 也分区展示')
+
+
+def main():
+    test_annotate()
+    test_all_ops_registered()
+    test_unknown_conservative()
+    test_report_partition()
+    test_report_backcompat()
+    print('PLAN CHECKS PASSED (%d checks)' % CHECKS)
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

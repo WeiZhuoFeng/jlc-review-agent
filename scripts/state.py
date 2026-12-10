@@ -23,6 +23,7 @@ import hashlib
 import json
 import os
 import re
+import socket
 import sys
 from datetime import datetime
 
@@ -119,6 +120,44 @@ def save_log(path: str, data: dict) -> None:
 
 def now_iso() -> str:
     return datetime.now().astimezone().isoformat(timespec='seconds')
+
+
+def ts_monotonic(entries: list, ts: str) -> bool:
+    """新时间戳不早于链上最后一条。禁用墙钟回拨提升事后追溯可信度。
+
+    用 datetime 比较而非字符串：偏移不同（如 +08:00 vs Z）的 ISO 串字典序不可靠。
+    历史条目 ts 格式异常时返回 True（不误伤旧日志），由 schema 层另行约束格式。
+    """
+    if not entries:
+        return True
+    try:
+        prev = datetime.fromisoformat(entries[-1]['ts'])
+        cur = datetime.fromisoformat(ts)
+    except (ValueError, KeyError, TypeError):
+        return True
+    return cur >= prev
+
+
+def capture_environment(entries: list, ts: str) -> dict:
+    """采集审批环境上下文（apply 条目专用，纳入 entryHash）。
+
+    不是强认证——CLI 无身份、字段可自行构造——但能提高伪造心理成本、细化事后追溯：
+      - tty：是否在交互终端落盘的批准
+      - hostname / pid：哪台机器、哪个进程
+      - python：解释器版本
+      - tsMonotonic：墙钟是否未回拨（ts 由服务端 now_iso 生成）
+    """
+    try:
+        tty = bool(sys.stdin.isatty())
+    except (AttributeError, ValueError):
+        tty = False
+    return {
+        'tty': tty,
+        'hostname': socket.gethostname(),
+        'pid': os.getpid(),
+        'python': '%d.%d' % sys.version_info[:2],
+        'tsMonotonic': ts_monotonic(entries, ts),
+    }
 
 
 # --------------------------------------------------------------------------
@@ -238,10 +277,16 @@ def cmd_append(args) -> int:
         raise SystemExit('--from=%r 与链上当前状态 %r 不符：只能从当前状态继续追加'
                          % (frm, actual))
 
+    ts = now_iso()
+    # 墙钟回拨拒绝：批准时间倒退是伪造/篡改链的信号（秒级粒度，同秒允许）
+    if not ts_monotonic(entries, ts):
+        raise SystemExit('时间戳回拨：新记录 %s 早于链上末条 %s，拒绝追加'
+                         % (ts, entries[-1].get('ts')))
+
     entry = {
         'seq': len(entries) + 1,
         'id': args.id or ('e%03d' % (len(entries) + 1)),
-        'ts': now_iso(),
+        'ts': ts,
         'state': args.state,
         'fromState': frm,
         'actor': args.actor,
@@ -268,6 +313,9 @@ def cmd_append(args) -> int:
 
     if args.state == 'apply':
         check_apply_gate(schema, entries, entry)
+        # 审批环境上下文：纳入 entryHash，历史日志无此字段不受影响（哈希按条目自身内容算）。
+        # 明确不是身份认证，只是提高伪造心理成本 + 事后追溯颗粒度（第二轮评审 P2）。
+        entry['environment'] = capture_environment(entries, ts)
 
     entry['entryHash'] = entry_hash(entry)
     entries.append(entry)
