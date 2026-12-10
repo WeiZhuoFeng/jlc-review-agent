@@ -228,6 +228,8 @@ def main(argv=None) -> int:
                    help='DFM 规则文件（DFM-SLK 阈值来源）')
     p.add_argument('--no-silk', action='store_true',
                    help='跳过本地丝印压焊盘检测（DFM-SLK）；默认开启，纯只读')
+    p.add_argument('--no-dfm', action='store_true',
+                   help='跳过本地 DFM 几何测量（线宽/间距/孔径/板边距）；默认开启，纯只读线索')
     p.add_argument('--json', action='store_true', help='只输出 JSON')
     p.add_argument('--netlist', default=None,
                    help='可选：网表 JSON（{"parts":[{"designator","device","pins":{...}}]}）；'
@@ -287,6 +289,26 @@ def main(argv=None) -> int:
         except Exception as exc:  # noqa: BLE001 — 检测失败不阻断主流程，记 indeterminate
             result['dfmSilk'] = {'status': 'indeterminate', 'decision': 'deterministic-script',
                                  'error': str(exc), 'note': '本地丝印检测异常，不默认通过'}
+
+    # 本地 DFM 几何测量（DFM-TRK/CLR/EDG/DRL）：只报线索，不改工程、不覆盖 DRC 判定。
+    if args.no_dfm:
+        result['dfmGeometry'] = {'status': 'skipped', 'reason': 'disabled-by-flag',
+                                 'decision': 'local-readonly-advisory'}
+    else:
+        import pcb_dfm  # 局部导入：独立脚本，无第三方依赖
+        try:
+            dfm_res = pcb_dfm.detect(project, args.rules)
+            dfm_path = os.path.join(out_dir, 'dfm-geometry.json')
+            with open(dfm_path, 'w', encoding='utf-8') as f:
+                json.dump(dfm_res, f, ensure_ascii=False, indent=2)
+                f.write('\n')
+            dfm_res['raw'] = rel(dfm_path)
+            dfm_res['evidenceSha256'] = sha256_file(dfm_path)
+            result['dfmGeometry'] = dfm_res
+        except Exception as exc:  # noqa: BLE001 — 测量失败不阻断主流程
+            result['dfmGeometry'] = {'status': 'indeterminate',
+                                     'decision': 'local-readonly-advisory',
+                                     'error': str(exc), 'note': '本地 DFM 测量异常，不默认通过'}
 
     result['deliverables'] = collect_deliverables(project)
 

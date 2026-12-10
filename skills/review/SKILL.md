@@ -63,6 +63,7 @@ description: >-
 | 网表一致性 | `netcheck`（原理图 ↔ PCB 逐脚比对） | 与 DRC 是两件事，不得互相替代 |
 | DFM | `rules/dfm.json` 阈值 + 脚本判定 | 与 DRC 重叠处，以 DRC 为准 |
 | DFM-SLK 丝印压焊盘 | `scripts/pcb_silk.py`（只读解析 `.epcb2`，deterministic-script） | 封装内局部几何判定，阈值 `silkscreenToPad`；圆弧段跳过记账、旋转焊盘标注人工复核；结果落 `dfmSilk` 证据并附 sha256 |
+| DFM 几何（TRK/CLR/EDG/DRL） | `scripts/pcb_dfm.py`（只读解析 `.epcb2`，local-readonly-advisory） | 给出线宽/间距/孔径/铜到板边的实测最小值和阈值比对；**最终 pass/fail 仍只认客户端 DRC**；缺板框/缺阈值报 `indeterminate`，结果落 `dfmGeometry` 证据并附 sha256 |
 | 供应链 | `rules/supply-chain.json` 的快照数据 | 快照为空或未采集 → **输出"不可判定"**，不得推测 |
 | 叠层/阻抗 | `rules/stackup.json` 与工程叠层设置对照 | 缺数据 → **输出"不可判定"** |
 | 需求一致性 | 网表 + BOM + 需求描述（语义判定） | 必须给出所依据的原文片段 |
@@ -85,6 +86,8 @@ description: >-
 
 **允许**（原理图级）：换料、补上拉/去耦、修网络标签、位号规范化、打 No-Connect 标记。
 **允许**（PCB 局部）：DRC 清零、丝印避让、板框贴合、keepout 调整。
+
+> **可执行范围以能力矩阵为准**：`sch.addDecap` 只输出建议与安全手动清单，不调用 `add`（会改 Unique ID、破坏与 PCB 关联）；丝印避让/板框贴合/keepout 当前为占位，走到会拒绝执行并回滚。上述"允许"是目标边界，不代表当前都能自动落盘。
 
 **禁止**（写入 Skill 的硬清单，任何情况不得执行）：
 

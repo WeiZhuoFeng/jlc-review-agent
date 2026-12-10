@@ -154,6 +154,34 @@ def render_silk(inspect) -> str:
     return "\n".join(out)
 
 
+def render_dfm_geometry(inspect) -> str:
+    """DFM 几何测量：advisory 线索，不冒充 DRC 的通过/失败判定。"""
+    dfm = (inspect or {}).get("dfmGeometry") or {}
+    if not dfm or dfm.get("status") in (None, "skipped"):
+        return ""
+    label = {"advisory": "线索", "indeterminate": "不可判定",
+             "measured": "已测量"}.get(dfm.get("status"), dfm.get("status"))
+    out = ['<p class="meta">DFM 几何测量（本地只读线索）：状态 %s；'
+           '最终通过/失败仍以客户端 DRC 为准。</p>' % esc(label)]
+    th = dfm.get("thresholds") or {}
+    out.append('<p class="meta">阈值(mil)：线宽 %s / 间距 %s / 孔径 %s / 铜到板边 %s；来源 %s。</p>'
+               % (esc(th.get("trackWidth")), esc(th.get("clearance")),
+                  esc(th.get("minDrill")), esc(th.get("copperToEdge")),
+                  esc(dfm.get("thresholdSource"))))
+    out.append("<table><tr><th>规则</th><th>实测最小值</th><th>阈值</th><th>命中</th></tr>")
+    names = {"trackWidth": "DFM-TRK 线宽", "clearance": "DFM-CLR 间距",
+             "minDrill": "DFM-DRL 孔径", "copperToEdge": "DFM-EDG 板边距"}
+    for key, name in names.items():
+        m = (dfm.get("metrics") or {}).get(key) or {}
+        out.append("<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>" % (
+            esc(name), esc(m.get("measuredMin", "—")), esc(m.get("threshold", "—")),
+            esc(m.get("breachCount", "—"))))
+    out.append("</table>")
+    for n in dfm.get("notes") or []:
+        out.append('<p class="muted">%s</p>' % esc(n))
+    return "\n".join(out)
+
+
 # 执行能力分区的展示文案。auto 可逆地自动落盘；其余都是「仅建议/需手动」，
 # 必须在审批前就让工程师看到，避免走到 apply 才 aborted（第二轮评审 P1）。
 _EXEC_LABEL = {
@@ -218,10 +246,20 @@ def render_changes(changes) -> str:
             # str() 归一，既保留原样文本也不让畸形输入打断报告生成。
             why = ch.get("rationale") or ch.get("note") or ""
             reason = authoritative + ("；理由：" + str(why) if why else "")
+            reason_html = esc(reason)
+            # advisory 项可附安全手动清单与不自动执行原因；只作文本展示，
+            # 不参与执行能力判定（能力永远按 op 从权威表复算）。
+            steps = ch.get("manualSteps")
+            if isinstance(steps, list) and steps:
+                reason_html += '<br><span class="small">手动清单：%s</span>' % esc(
+                    '；'.join('%d. %s' % (n, s) for n, s in enumerate(steps, 1)))
+            why_not = ch.get("whyNotAuto")
+            if why_not:
+                reason_html += '<br><span class="small">不自动执行原因：%s</span>' % esc(str(why_not))
             out.append("<tr><td>%d</td><td><code>%s</code></td><td>%s</td>"
                        "<td><span class=\"%s\">%s</span></td><td>%s</td></tr>" % (
                            i, esc(ch.get("op")), esc(ref.strip(": ")),
-                           cls, label, esc(reason)))
+                           cls, label, reason_html))
     out.append("</table>")
     return "\n".join(out)
 
@@ -361,6 +399,16 @@ def collect_pending(inspect, diff, verify, rules_dir) -> list:
                    "圆弧段与旋转焊盘需人工复核。可用 python scripts/pcb_silk.py --json 单独查看。",
         })
 
+    dfm = (inspect or {}).get("dfmGeometry") or {}
+    if dfm.get("status") == "indeterminate":
+        pending.append({
+            "item": "DFM 几何测量（线宽/间距/孔径/板边距）",
+            "why": "本地只读测量为 indeterminate：%s"
+                   % (dfm.get("reason") or dfm.get("note") or dfm.get("error") or "缺几何或阈值"),
+            "fix": "确认工程含 .epcb2 且板框在 OUTLINE 层（polyType=BOARD_OUTLINE）；"
+                   "阈值单位须为 mil。可用 python scripts/pcb_dfm.py --json 单独查看。",
+        })
+
     local_drc = (inspect or {}).get("localDrc") or {}
     if local_drc.get("status") in ("collected", "determinate"):
         pending.append({
@@ -388,7 +436,15 @@ def collect_pending(inspect, diff, verify, rules_dir) -> list:
 
     for ch in (diff or {}).get("changes") or []:
         op = ch.get("op") or ""
-        if op and op not in ("sch.setNoConnect", "pcb.importChanges", "deliverable.rename"):
+        if op == "sch.addDecap":
+            pending.append({
+                "item": "去耦电容放置（sch.addDecap）",
+                "why": "该项是 advisory：只给安全手动清单，不调用 add、不改工程；"
+                       "Unique ID 与 PCB 关联仍需人工处理",
+                "fix": "按方案里的手动清单在 EDA 中放置电容并重新 Import Changes；"
+                       "重跑 check / verify 后再决定是否接受。",
+            })
+        elif op and op not in ("sch.setNoConnect", "pcb.importChanges", "deliverable.rename"):
             pending.append({
                 "item": "未实现的改版操作：%s" % op,
                 "why": "该 op 在执行器里是占位，走到会抛未实现并回滚、记 aborted",
@@ -508,6 +564,7 @@ def build_html(inspect, diff, verify, log, pending, sources, apply_summary=None,
         '<p class="meta">交付物类发现：</p>',
         render_findings((inspect or {}).get("deliverables", {}).get("findings")),
         render_silk(inspect),
+        render_dfm_geometry(inspect),
         '<p class="meta">客户端 DRC 类别数：%s</p>' % esc(cd.get("categoryCount")),
     ]
 

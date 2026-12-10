@@ -47,7 +47,7 @@ EXECUTION = {
     'pcb.importChanges': ('auto', True, '可自动落盘（须显式 save，以磁盘 sha/size 为准）'),
     'deliverable.rename': ('auto', True, '可自动执行（非工程文件改动）'),
     'sch.addDecap': ('advisory', False,
-                     '只出放置建议，不改工程；需手动加电容并修复与 PCB 的 Unique ID 关联'),
+                     '只出放置建议与安全手动清单，不改工程；需手动加电容并修复与 PCB 的 Unique ID 关联'),
     'sch.fixNetLabel': ('manual-only', False,
                        '当前不可自动执行，需在 EDA 中手动改网络标签并核对跨页引用'),
     'pcb.silkAvoid': ('manual-only', False,
@@ -86,6 +86,24 @@ def now_iso() -> str:
     return datetime.now().astimezone().isoformat(timespec='seconds')
 
 
+DEFAULT_DECAP_STEPS = [
+    '手动放置 100nF / 0603 电容，一端接目标电源网，另一端接最近的 GND，并贴近目标电源脚。',
+    '执行 Import Changes，确认新电容与 PCB 的 Unique ID 关联已建立。',
+    '若出现 Original ID 冲突，先在 PCB 侧移除旧占位再重新导入，不要手工改 Unique ID。',
+    '重跑 check / verify，确认未引入新的网表或间距错误。',
+]
+DEFAULT_DECAP_WHY = ('sch_SourcePrimitiveComponent.add 会改 Unique ID、破坏与 PCB 的关联；'
+                     '本 Skill 不自动写工程，也不伪造落盘成功。')
+
+
+def _manual_checklist(item: dict) -> list:
+    """advisory 项的安全手动清单；非字符串/空值统一归一，避免报告渲染崩溃。"""
+    steps = item.get('manualSteps')
+    if not isinstance(steps, list) or not steps:
+        return list(DEFAULT_DECAP_STEPS)
+    return [str(s) for s in steps if s is not None]
+
+
 def build_changes(inspect: dict, proposal: dict | None) -> list:
     changes = []
 
@@ -94,12 +112,17 @@ def build_changes(inspect: dict, proposal: dict | None) -> list:
             op = item.get('op')
             if op not in OPS and op != 'deliverable.rename':
                 raise SystemExit('未知操作 %r：不在 plan 的 OPS 白名单内' % op)
-            changes.append({
+            change = {
                 'op': op,
                 'target': {'kind': item['target']['kind'], 'ref': item['target']['ref']},
                 'params': item.get('params', {}),
                 'rationale': item.get('rationale', ''),
-            })
+            }
+            if op == 'sch.addDecap':
+                # advisory 增强：只带手动清单，不新增任何自动执行能力。
+                change['manualSteps'] = _manual_checklist(item)
+                change['whyNotAuto'] = str(item.get('whyNotAuto') or DEFAULT_DECAP_WHY)
+            changes.append(change)
 
     for finding in (inspect.get('deliverables') or {}).get('findings', []):
         rule = DERIVED.get(finding.get('issue'))

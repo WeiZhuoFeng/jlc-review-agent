@@ -1,0 +1,185 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""install/selftest.py — 安装自检（纯标准库，不改工程、不调客户端）。
+
+检查三件事：
+  1. 仓库侧交付物齐全（Skill 源、规则、schema、脚本、测试、启动提示词）；
+  2. WorkBuddy 用户级技能目录已安装 SKILL.md / reference / _repo-pointer.json，
+     且指针指回当前仓库（避免规则与代码双份事实来源）；
+  3. 可选跑七套纯本地回归（--run-tests），并给出逐套退出码。
+
+用法：
+  python install/selftest.py
+  python install/selftest.py --run-tests
+  python install/selftest.py --skill-dir /path/to/skills/reviews --out evidence.json
+
+输出：stdout 是 JSON（含 ok / checks / ts）；--out 同时落盘同一份 JSON。
+退出码：0 全部通过；1 有失败项。DSH 是否自动加载 *不在此自检范围内*，
+因为那需要在一个全新 DSH 窗口实测；本脚本只保证“装好了、能被加载”。
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import subprocess
+import sys
+from datetime import datetime, timezone
+
+REQUIRED_REPO_FILES = (
+    'jlc-review.py',
+    'skills/review/SKILL.md',
+    'skills/review/reference/api-names.md',
+    'rules/dfm.json',
+    '.review/decision-log.schema.json',
+    'scripts/report.py',
+    'scripts/apply.py',
+    'tests/report_checks.py',
+    'install/START_PROMPT.txt',
+)
+TEST_SUITES = (
+    ('schema', ['.review/decision-log.schema.json']),
+    ('state', []),
+    ('apply', []),
+    ('report', []),
+    ('silk', []),
+    ('cli', []),
+    ('plan', []),
+)
+
+
+def utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec='seconds')
+
+
+def sha256_file(path: str) -> str:
+    h = hashlib.sha256()
+    with open(path, 'rb') as f:
+        for chunk in iter(lambda: f.read(65536), b''):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def norm(path: str) -> str:
+    return os.path.normcase(os.path.realpath(os.path.abspath(os.path.expanduser(path))))
+
+
+def default_skill_dir() -> str:
+    """优先环境变量，其次 WorkBuddy 用户级 reviews 目录。"""
+    return (os.environ.get('WORKBUDDY_SKILL_DIR')
+            or os.path.join(os.path.expanduser('~'), '.workbuddy', 'skills', 'reviews'))
+
+
+def add_result(results, cid, ok, detail, **extra):
+    rec = {'id': cid, 'ok': bool(ok), 'detail': detail}
+    rec.update(extra)
+    results.append(rec)
+    return rec
+
+
+def check_repo(results, repo: str):
+    missing = [p for p in REQUIRED_REPO_FILES
+               if not os.path.isfile(os.path.join(repo, *p.split('/')))]
+    add_result(results, 'repo-files', not missing,
+               '仓库交付物齐全' if not missing else '缺少：' + ', '.join(missing),
+               required=list(REQUIRED_REPO_FILES), missing=missing)
+
+
+def check_skill_install(results, repo: str, skill_dir: str):
+    skill_md = os.path.join(skill_dir, 'SKILL.md')
+    ref_md = os.path.join(skill_dir, 'reference', 'api-names.md')
+    pointer_path = os.path.join(skill_dir, '_repo-pointer.json')
+    add_result(results, 'skill-md', os.path.isfile(skill_md),
+               '已安装 Skill：%s' % skill_md if os.path.isfile(skill_md)
+               else '未找到 %s（先跑 install-skill.ps1 / .sh）' % skill_md)
+    if os.path.isfile(skill_md):
+        add_result(results, 'skill-md-sha256', True, sha256_file(skill_md),
+                   path=skill_md, sha256=sha256_file(skill_md))
+
+    add_result(results, 'skill-reference', os.path.isfile(ref_md),
+               'reference/api-names.md 已安装' if os.path.isfile(ref_md)
+               else '缺少 reference/api-names.md')
+
+    if not os.path.isfile(pointer_path):
+        add_result(results, 'repo-pointer', False,
+                   '缺少 %s（Skill 内相对路径无法解析）' % pointer_path)
+        return
+    try:
+        with open(pointer_path, encoding='utf-8') as f:
+            pointer = json.load(f)
+    except (OSError, ValueError) as exc:
+        add_result(results, 'repo-pointer', False, '指针 JSON 解析失败：%s' % exc)
+        return
+    pointed = pointer.get('repoRoot')
+    ok = bool(pointed) and norm(pointed) == norm(repo)
+    add_result(results, 'repo-pointer', ok,
+               '_repo-pointer.json 指回当前仓库' if ok
+               else '指针 repoRoot=%r 与当前仓库 %r 不一致' % (pointed, repo),
+               pointed=pointed, expected=norm(repo))
+
+
+def check_start_prompt(results, repo: str):
+    path = os.path.join(repo, 'install', 'START_PROMPT.txt')
+    if not os.path.isfile(path):
+        add_result(results, 'start-prompt', False, '缺少 START_PROMPT.txt')
+        return
+    with open(path, encoding='utf-8') as f:
+        text = f.read()
+    ok = ('SKILL.md' in text and 'await_confirm' in text and '不得自行写入工程' in text)
+    add_result(results, 'start-prompt', ok,
+               '启动提示词含 Skill 加载与 await_confirm 门禁'
+               if ok else '启动提示词缺少 Skill 加载 / await_confirm / 禁止自行写入三要素')
+
+
+def run_regressions(results, repo: str):
+    for name, extra in TEST_SUITES:
+        cmd = [sys.executable, os.path.join('tests', name + '_checks.py')] + extra
+        try:
+            proc = subprocess.run(cmd, cwd=repo, stdout=subprocess.PIPE,
+                                  stderr=subprocess.STDOUT, text=True,
+                                  encoding='utf-8', errors='replace', timeout=180)
+            out = (proc.stdout or '').strip().splitlines()
+            tail = out[-1] if out else '(no output)'
+            add_result(results, 'regression-' + name, proc.returncode == 0,
+                       tail, exitCode=proc.returncode)
+        except Exception as exc:
+            add_result(results, 'regression-' + name, False, '运行失败：%s' % exc)
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description='审查 Skill 安装自检')
+    parser.add_argument('--repo', default=os.path.dirname(os.path.dirname(
+        os.path.abspath(__file__))), help='仓库根（默认取脚本上级目录）')
+    parser.add_argument('--skill-dir', default=default_skill_dir(),
+                        help='已安装 Skill 目录（默认 ~/.workbuddy/skills/reviews）')
+    parser.add_argument('--run-tests', action='store_true', help='连带跑七套本地回归')
+    parser.add_argument('--out', help='把 JSON 结果同时写到该路径')
+    args = parser.parse_args(argv)
+
+    results = []
+    check_repo(results, args.repo)
+    check_skill_install(results, args.repo, args.skill_dir)
+    check_start_prompt(results, args.repo)
+    if args.run_tests:
+        run_regressions(results, args.repo)
+
+    report = {
+        'ok': all(r['ok'] for r in results),
+        'ts': utc_now(),
+        'repoRoot': norm(args.repo),
+        'skillDir': norm(args.skill_dir),
+        'dshAutoLoadVerified': False,
+        'dshAutoLoadNote': '本自检不验证宿主从新窗口自动加载；请在全新 DSH 窗口实测。',
+        'checks': results,
+    }
+    payload = json.dumps(report, ensure_ascii=False, indent=2)
+    print(payload)
+    if args.out:
+        with open(args.out, 'w', encoding='utf-8') as f:
+            f.write(payload + '\n')
+    return 0 if report['ok'] else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())

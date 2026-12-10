@@ -84,6 +84,13 @@
       "note": "客户端 DRC 不一定覆盖，属本 Skill 自建判定。结果为确定性，可作为不通过依据。"
     }
   ],
+  "localReadonly": {
+    "script": "scripts/pcb_dfm.py",
+    "decision": "local-readonly-advisory",
+    "authority": "local-script",
+    "metrics": ["trackWidth", "clearance", "minDrill", "copperToEdge"],
+    "note": "提供确定性几何测量与阈值比对，只作线索；DFM-CLR/TRK/EDG/DRL 的最终通过/失败仍以客户端 pcb_Drc.check 为准。缺几何或阈值时输出 indeterminate。"
+  },
   "decisionPolicy": {
     "authoritative": "client-drc-authoritative",
     "deterministic": "deterministic-script",

@@ -51,6 +51,20 @@ def test_annotate():
     check(by_op['pcb.silkAvoid']['autoExecutable'] is False, 'silkAvoid autoExecutable=false')
     check('手动' in by_op['pcb.silkAvoid']['executionNote'], 'silkAvoid 说明含"手动"')
     check(by_op['sch.addDecap']['execution'] == 'advisory', 'addDecap 标 advisory')
+    decap = by_op['sch.addDecap']
+    check(isinstance(decap.get('manualSteps'), list) and len(decap['manualSteps']) == 4,
+          'addDecap 默认附 4 步安全手动清单')
+    check('Unique ID' in decap.get('whyNotAuto', ''), 'addDecap 写明不自动执行原因')
+    custom = plan.build_changes({}, {'changes': [{
+        'op': 'sch.addDecap', 'target': {'kind': 'part', 'ref': 'U3'},
+        'params': {}, 'manualSteps': ['自定义步骤一', '自定义步骤二'],
+        'whyNotAuto': '自定义原因',
+    }]})[0]
+    check(custom['manualSteps'] == ['自定义步骤一', '自定义步骤二'],
+          '提案自带手动清单时应被保留')
+    h = report.render_changes([decap])
+    check('手动清单' in h and '不自动执行原因' in h, '报告展示手动清单与原因')
+    check('Unique ID' in h, '报告展示 Unique ID 关联风险')
     for c in changes:
         check(c.get('executionNote'), '%s 有向用户说明' % c['op'])
 

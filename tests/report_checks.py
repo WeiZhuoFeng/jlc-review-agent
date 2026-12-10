@@ -259,6 +259,23 @@ def test_reason_non_string_rationale():
     check('理由：' not in h2, 'rationale 为空时不得出现理由前缀')
 
 
+def test_addDecap_pending_not_placeholder():
+    """advisory 的 addDecap 不能被误写成“占位、走到会 aborted”。"""
+    diff = {'changes': [
+        {'op': 'sch.addDecap', 'target': {'kind': 'part', 'ref': 'U1'},
+         'manualSteps': ['放置电容'], 'whyNotAuto': 'Unique ID 关联'},
+    ]}
+    pend = r.collect_pending({}, diff, None, None)
+    item = [p for p in pend if 'sch.addDecap' in p['item']]
+    check(bool(item), 'addDecap 应进待确认')
+    check('未实现的改版操作' not in item[0]['item'], 'addDecap 不是占位 op')
+    check('Unique ID' in item[0]['why'], '待确认应说明 Unique ID 关联风险')
+    # 非列表 manualSteps 不能让报告渲染崩溃（明文 diff 无类型校验）
+    h = r.render_changes([{'op': 'sch.addDecap', 'manualSteps': 'bad',
+                           'target': {'kind': 'part', 'ref': 'U1'}}])
+    check('手动清单' not in h, '非列表 manualSteps 不渲染清单')
+
+
 def test_silk_render():
     """DFM-SLK：报告须展示丝印违规，indeterminate 须进待确认。"""
     inspect = {'dfmSilk': {
@@ -293,6 +310,7 @@ def main():
     test_report_section_numbers_unique()
     test_verify_evidence_ref()
     test_reason_non_string_rationale()
+    test_addDecap_pending_not_placeholder()
     test_silk_render()
     print('REPORT CHECKS PASSED (%d checks)' % CHECKS)
 

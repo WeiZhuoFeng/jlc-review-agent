@@ -582,3 +582,28 @@ lceda-pro session close --session <id> --destroy
 **最终验证**：七套全绿 schema 34 / state 28 / report 62 / apply 23 / silk 26 / cli 82 / plan 37。P1 修复经变异测试双向验证。
 
 **仍未做（边界不变）**：PCB 几何/丝印/板框直接编辑仍受客户端 beta 写 API 限制；演示视频待本人录制；DSH 自动加载待实测。评审方声明的环境限制（无 git/WSL、无 lceda-pro、CI 未在真实 Linux 跑过）继续如实保留。
+
+
+## 交接 13：按用户「代码/规则/测试先做」落地三项能力（2026-12-11）
+
+用户确认先做代码/规则/测试类，不做视频（只能本人录）、不提供供应链真实数据、未授权复测客户端 beta 写 API。本轮交付三项：
+
+**1. 安装自检（DSH 侧可复核的“装好了”）**
+- 新增 `install/selftest.py`（纯标准库）：检查 Skill 本体/reference/`_repo-pointer.json` 是否指回当前仓库、仓库侧规则/schema/脚本/测试/START_PROMPT 是否齐全；`--run-tests` 连带跑七套回归；输出 JSON（含 `dshAutoLoadVerified:false`），`--out` 可落盘证据，失败退出 1。
+- `install/install-skill.ps1/.sh` 结尾把 `python install/selftest.py --run-tests` 写成正式安装步骤；README 第二层安装与 DSH 实测步骤同步。自检**不冒充**宿主自动加载已验证——那仍需新窗口实测。
+- `tests/cli_checks.py` 补 5 条（安装齐全 ok、指针错仓库失败、Skill 缺失失败、不冒充自动加载、字段结构），82 → 87。
+
+**2. 只读 DFM 几何测量（线宽/间距/孔径/板边距）**
+- 新增 `scripts/pcb_dfm.py`：复用 `.epcb2` 解析约定，从 PCB 文档块取铜线（LINE，顶/底/内层）、过孔、孔直径与 OUTLINE 层 `BOARD_OUTLINE` 板框；输出每项实测最小值、阈值、命中数、证据 SHA 由 check 阶段落盘。几何函数含点-线段距离、线段-线段距离（含相交判定）。
+- **判定口径诚实**：`decision=local-readonly-advisory`、`authoritativeDecision=client-drc-authoritative`。DFM-CLR/TRK/EDG/DRL 的最终 pass/fail 仍只认 `pcb_Drc.check`；本脚本只给线索，绝不写成 fail。缺板框/缺阈值/单位非 mil → `indeterminate`，不默认通过。
+- `check_project.py` 新增 `--no-dfm`（默认开启）；结果落 `dfmGeometry` 与 `dfm-geometry.json`。`report.py` 新增 `render_dfm_geometry` 与待确认区块；`rules/dfm.json` 增 `localReadonly` 元数据；`SKILL.md` 判定口径表同步。
+- `tests/silk_checks.py` 补 20 条（真实 fixture 实测值、阈值覆盖、缺板框 indeterminate、构造窄线/小孔、报告展示与来源无绝对路径），26 → 46。
+
+**3. `sch.addDecap` 从“只出建议”增强为“建议 + 安全手动清单”**
+- `decap.py` 每个 finding 附 4 步手动清单（放置/Import Changes/Original ID 冲突处理/重跑 check-verify）与 `whyNotAuto`（Unique ID 关联风险）；**不调用 add、不写工程**。
+- `plan.build_changes` 为 addDecap 附 `manualSteps`/`whyNotAuto`（提案自带清单时保留，非列表归一防崩溃）；`report.render_changes` 在说明列展示清单与不自动原因，执行能力仍按 op 从权威表复算（不读可伪造字段）。
+- 修 `collect_pending` 把 addDecap 误写成“占位、走到会 aborted”的不诚实文案，改为 advisory 手动事项；`tests/plan_checks.py` +5、`tests/report_checks.py` +4。
+
+**最终验证**：七套全绿 schema 34 / state 28 / report 66 / apply 23 / silk 46 / cli 87 / plan 42；`py_compile` 全过；安装自检用真实仓库 + 临时 Skill 目录实跑 `ok:true`。CI 名称与 README 所有计数同步。
+
+**仍未做（边界不变）**：视频待本人录制；DSH 自动加载待新窗口实测；供应链需真实 BOM 快照；PCB 几何/丝印/板框直接编辑与 beta 写 API 复测需用户授权客户端；叠层/阻抗缺真实工程参数仍为 indeterminate。

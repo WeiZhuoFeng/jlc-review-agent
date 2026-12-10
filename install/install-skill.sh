@@ -42,4 +42,5 @@ cat > "$PROMPT" <<'EOF'
 到 await_confirm 必须停下等我本人批准，不得自行写入工程。
 EOF
 echo "DSH 新窗口启动提示词已写入：$PROMPT"
+echo "下一步（正式安装步骤）：python install/selftest.py --run-tests，输出 ok:true 才算装好。"
 echo "注意：DSH 是否自动扫描技能目录未确认；若未自动加载，请在新窗口粘贴 START_PROMPT.txt 的内容。"

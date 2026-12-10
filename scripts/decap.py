@@ -103,12 +103,23 @@ def analyze(netlist: dict) -> dict:
                               '电容尽量贴近 %s 的 %s 脚放置；'
                               '大容量（1~10uF）可并联在电源入口处。'
                               % (net, part.get('designator') or '?', pin_number),
+                # 安全手动清单：只输出步骤，绝不调用 add 写工程。
+                'manualSteps': [
+                    '在 EDA 中手动放置 100nF / 0603 电容，一端接 %s，另一端接最近的 GND；'
+                    '摆放位置贴近 %s 的 %s 脚。' % (net, part.get('designator') or '?', pin_number),
+                    '放置后执行 Import Changes，确认新电容与 PCB 的 Unique ID 关联已建立。',
+                    '若出现 Original ID 冲突，先在 PCB 侧移除旧占位再重新导入；'
+                    '不要手工改 Unique ID 掩盖冲突。',
+                    '重跑 check / verify，确认未引入新的网表或间距错误。',
+                ],
+                'whyNotAuto': 'sch_SourcePrimitiveComponent.add 会改 Unique ID、破坏与 PCB 的关联；'
+                              '本 Skill 不自动写工程，也不伪造落盘成功。',
                 'decision': 'suggest-only',
             })
 
     return {
         'status': 'suggest-only',
-        'note': '仅建议与定位，不调用 add、不改工程、不参与 DRC 判定',
+        'note': '仅建议与定位，不调用 add、不改工程、不参与 DRC 判定；每条 finding 附安全手动清单',
         'powerNets': sorted(decoupled.keys()),
         'decoupled': {k: sorted(v) for k, v in sorted(decoupled.items())},
         'findings': findings,

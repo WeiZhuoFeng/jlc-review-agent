@@ -227,7 +227,66 @@ def test_end_to_end_chain():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def test_install_selftest():
+    """安装自检：装好能通过、指针错/缺文件必须失败（不能假绿）。"""
+    import contextlib
+    import io
+    import shutil
+
+    path = os.path.join(ROOT, 'install', 'selftest.py')
+    spec = importlib.util.spec_from_file_location('install_selftest', path)
+    st = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(st)
+
+    tmp = tempfile.mkdtemp(prefix='install-selftest-')
+    try:
+        repo = os.path.join(tmp, 'repo')
+        skill = os.path.join(tmp, 'skills', 'reviews')
+        for rel in st.REQUIRED_REPO_FILES:
+            p = os.path.join(repo, *rel.split('/'))
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            with open(p, 'w', encoding='utf-8') as f:
+                f.write('x')
+        prompt = os.path.join(repo, 'install', 'START_PROMPT.txt')
+        with open(prompt, 'w', encoding='utf-8') as f:
+            f.write('请加载 skills/review/SKILL.md；到 await_confirm 必须停下等我本人批准，不得自行写入工程。')
+        os.makedirs(os.path.join(skill, 'reference'), exist_ok=True)
+        shutil.copyfile(os.path.join(repo, 'skills', 'review', 'SKILL.md'),
+                        os.path.join(skill, 'SKILL.md'))
+        shutil.copyfile(os.path.join(repo, 'skills', 'review', 'reference', 'api-names.md'),
+                        os.path.join(skill, 'reference', 'api-names.md'))
+        pointer = os.path.join(skill, '_repo-pointer.json')
+        with open(pointer, 'w', encoding='utf-8') as f:
+            json.dump({'repoRoot': repo}, f)
+        args = ['--repo', repo, '--skill-dir', skill]
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = st.main(args)
+        check(rc == 0, '安装齐全时自检应退出 0')
+        data = json.loads(buf.getvalue())
+        check(data['ok'] and all(c['ok'] for c in data['checks']), '安装齐全时 ok 应为 true')
+        check(data['dshAutoLoadVerified'] is False, '自检不得冒充已验证 DSH 自动加载')
+
+        # 指针指错仓库 → 必须失败
+        with open(pointer, 'w', encoding='utf-8') as f:
+            json.dump({'repoRoot': os.path.join(tmp, 'wrong')}, f)
+        with contextlib.redirect_stdout(io.StringIO()):
+            rc = st.main(args)
+        check(rc == 1, '仓库指针错误时自检必须退出 1')
+
+        # Skill 本体缺失 → 必须失败
+        with open(pointer, 'w', encoding='utf-8') as f:
+            json.dump({'repoRoot': repo}, f)
+        os.remove(os.path.join(skill, 'SKILL.md'))
+        with contextlib.redirect_stdout(io.StringIO()):
+            rc = st.main(args)
+        check(rc == 1, 'SKILL.md 缺失时自检必须退出 1')
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def main():
+    test_install_selftest()
     test_routes()
     test_passthrough()
     test_fixed_prefix()

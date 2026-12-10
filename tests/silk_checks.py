@@ -24,6 +24,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(ROOT, 'scripts'))
 import pcb_silk  # noqa: E402
+import pcb_dfm  # noqa: E402
+import report  # noqa: E402
 
 PASS = 0
 FAIL = 0
@@ -131,6 +133,72 @@ def main():
     src = open(os.path.join(ROOT, 'scripts', 'pcb_silk.py'), encoding='utf-8').read()
     check('无 C:\\ / D:\\ 盘符', 'C:\\' not in src and 'D:\\' not in src)
     check('无 /home/ 绝对路径', '/home/' not in src)
+
+    print('== 9. 本地 DFM 几何测量（只读线索，不冒充 DRC） ==')
+    g = pcb_dfm.detect(case5, rules)
+    check('decision=local-readonly-advisory',
+          g['decision'] == 'local-readonly-advisory', g['decision'])
+    check('最终判定仍归客户端 DRC',
+          g['authoritativeDecision'] == 'client-drc-authoritative')
+    check('阈值来源=rules-file', g['thresholdSource'] == 'rules-file', g['thresholdSource'])
+    check('线宽实测=10mil', g['metrics']['trackWidth']['measuredMin'] == 10.0,
+          str(g['metrics']['trackWidth']))
+    check('最小孔实测≈12.01mil', g['metrics']['minDrill']['measuredMin'] == 12.01,
+          str(g['metrics']['minDrill']))
+    check('板边距有实测值', g['metrics']['copperToEdge'].get('measuredMin') is not None,
+          str(g['metrics']['copperToEdge']))
+    check('清空间距有实测值', g['metrics']['clearance'].get('measuredMin') is not None,
+          str(g['metrics']['clearance']))
+
+    print('== 10. 阈值覆盖与状态诚实 ==')
+    g2 = pcb_dfm.detect(case5, rules, {'clearance': 1.0})
+    check('覆盖后来源=cli-override', g2['thresholdSource'] == 'cli-override')
+    check('放宽阈值后间距无命中',
+          g2['metrics']['clearance']['breachCount'] == 0, str(g2['metrics']['clearance']))
+    check('advisory 不得写成 fail', g['status'] != 'fail', g['status'])
+
+    print('== 11. 构造窄线/小孔与缺板框 ==')
+    d2 = tempfile.mkdtemp(prefix='dfmcheck_')
+    try:
+        proj = os.path.join(d2, 'p.eprj3')
+        os.makedirs(os.path.join(proj, 'pcb'))
+        pcb = os.path.join(proj, 'pcb', 'PCB1.epcb2')
+        rows = [
+            '{"type":"DOCHEAD","ticket":1}||{"docType":"PCB","uuid":"u1"}',
+            '{"type":"POLY","ticket":2,"id":"o1"}||{"layerId":11,"width":10,'
+            '"path":["R",0,0,1000,1000,0,0],"polyType":"BOARD_OUTLINE"}',
+            '{"type":"LINE","ticket":3,"id":"t1"}||{"layerId":1,"netName":"A",'
+            '"startX":100,"startY":100,"endX":900,"endY":100,"width":4}',
+            '{"type":"VIA","ticket":4,"id":"v1"}||{"netName":"B","centerX":500,'
+            '"centerY":500,"holeDiameter":6,"viaDiameter":20}',
+        ]
+        open(pcb, 'w', encoding='utf-8').write('\n'.join(rows) + '\n')
+        g3 = pcb_dfm.detect(proj, rules)
+        check('窄线被记录', g3['metrics']['trackWidth']['breachCount'] == 1,
+              str(g3['metrics']['trackWidth']))
+        check('小孔被记录', g3['metrics']['minDrill']['breachCount'] == 1,
+              str(g3['metrics']['minDrill']))
+        check('构造样例有间距线索', g3['status'] == 'advisory', g3['status'])
+        # 去掉板框：板边距必须 indeterminate，不能默认通过
+        rows.pop(1)
+        open(pcb, 'w', encoding='utf-8').write('\n'.join(rows) + '\n')
+        g4 = pcb_dfm.detect(proj, rules)
+        check('缺板框板边距=indeterminate',
+              g4['metrics']['copperToEdge']['status'] == 'indeterminate',
+              str(g4['metrics']['copperToEdge']))
+        check('整体不得默认通过', g4['status'] == 'indeterminate', g4['status'])
+    finally:
+        shutil.rmtree(d2, ignore_errors=True)
+
+    print('== 12. 报告展示与待确认区块 ==')
+    h = report.render_dfm_geometry({'dfmGeometry': g})
+    check('报告渲染 DFM 行', 'DFM-TRK 线宽' in h and 'DFM-DRL 孔径' in h)
+    check('报告声明 DRC 权威', '客户端 DRC 为准' in h)
+    pend = report.collect_pending({'dfmGeometry': g4}, None, None, None)
+    check('不可判定进待确认', any('DFM 几何测量' in p['item'] for p in pend))
+    src = open(os.path.join(ROOT, 'scripts', 'pcb_dfm.py'), encoding='utf-8').read()
+    check('pcb_dfm 源无硬编码盘符', 'C:\\' not in src and 'D:\\' not in src)
+    check('pcb_dfm 源无 /home/ 绝对路径', '/home/' not in src)
 
     print('\n%d passed, %d failed' % (PASS, FAIL))
     return 1 if FAIL else 0
