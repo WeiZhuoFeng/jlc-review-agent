@@ -94,6 +94,36 @@ const details = await eda.pcb_Drc.check(true, false, true);
 | 等落盘 | `waitForPersistReady` | `await eda.sch_SourceDocument.waitForPersistReady({projectId, timeoutMs?})` | ≥ 4.1.106 | 文档 |
 | 等画布/读模型一致 | `waitForAllDocsConsistent` | `await eda.sch_Document.waitForAllDocsConsistent({timeoutMs?})` | ≥ 4.1.118 | 文档 |
 | 放器件 | `add` | `await eda.sch_SourcePrimitiveComponent.add({...})` | ≥ 4.1.83 | 文档 |
+| **替换器件** | `replace` | `await eda.sch_SourcePrimitiveComponent.replace({...identity, primitiveId, libraryUuid, name})` | ≥ 4.1.83 | **实测（2026-12-10，成功+拒绝两路径）** |
+| 删除器件 | `remove` | `await eda.sch_SourcePrimitiveComponent.remove({...identity, primitiveId})` | ≥ 4.1.83 | 文档 |
+| 改器件属性 | `update` | `await eda.sch_SourcePrimitiveComponent.update({...identity, primitiveId, ...})` | ≥ 4.1.83 | 文档 |
+| 读器件 | `get` | `await eda.sch_SourcePrimitiveComponent.get({...identity, designator})` | ≥ 4.1.83 | 实测（`get` 用于取 `primitiveId` / `properties`） |
+
+> **`replace` 的三条硬约束**（写代码时照抄，不是建议）：
+> 1. 入参必须给 **`libraryUuid` + `name`**（目标库内唯一），由 EDA 内部按容差判定能否替换。
+> 2. 判定不通过时返回 **`REPLACE_REJECTED`**，且**工程完全不被改动**——这不是"部分成功"，必须整条失败回滚。
+> 3. 返回 `ok` **只表示进了 Source 队列**：必须再调 `waitForAllDocsConsistent`（画布/网表）
+>    与 `waitForPersistReady`（磁盘），并用 `get` 复核 `properties` 真的变了；
+>    最终判据仍是磁盘 `.esch2` 的 sha256 / size 变化。
+>
+> **2026-12-10 实测补充（replace 成功/失败两路径）**：
+> - **替换目标的 `libraryUuid` + `name` 正确来源是 `eda.lib_Device.search(key)`**（运行时对象是
+>   小写域 `lib_Device`，文档类名为 `LIB_Device`；冷启动约 2s 内会抛"库列表尚未初始化"，需重试）。
+>   `search` 返回的每项含 `libraryUuid` + `name`（库内唯一）+ `supplierId`（C 号）。
+> - **`get` 返回的 `value` 没有顶层 `libraryUuid`/`name`**（都是 undefined）——器件名在
+>   `value.properties.Name`，Device UUID 在 `properties.Device`。因此**不要用 `get` 的结果去填
+>   `replace` 的 `name`**：填 `properties.Name`（如 "RES"）会 `DEVICE_AMBIGUOUS`，填 Device UUID 会
+>   `DEVICE_NOT_FOUND`。这两条是实测踩过的坑。
+> - **替换必须引脚兼容**：实测把 0603 两脚电阻换成 BGA 10k 得 `REPLACE_REJECTED`「引脚号集合不一致」；
+>   换成官方库 `10K`（R0805，libraryUuid=0819f05c…）成功，SCH 352,931→394,398 B，
+>   `consistent.ok`/`persist.ok` 均为 true。拒绝路径下工程 sha/size **完全一致**（零改动）。
+>
+> **`add` 的已知陷阱**：会改 Unique ID，破坏与 PCB 的关联；`properties` 里保留键处理不当时
+>    整次调用被拒。因此 `sch.addDecap` 目前只做"建议 + 定位"，不实装 `add`。
+
+> **供应链前提**：本仓库 `rules/supply-chain.json` 快照为空，**没有"料号 → libraryUuid/name"的
+> 事实来源**。因此 `sch.replacePart` 的 MVP 要求 `libraryUuid` / `name` 由提案（proposal.json）
+> 人工提供，**agent 与 LLM 一律不得自选料号**；也不做供应链候选推荐——那需要先采集数据。
 
 > **`setNoConnect` 的界限**：仅验证写入成功；**该 op 本身不消除 `Import Changes` 错误**，DRC 归零依赖 `pcb.importChanges`。（04 实测：打 NC 后 DRC 仍 `false → false`。）
 

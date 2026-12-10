@@ -420,3 +420,24 @@ lceda-pro session close --session <id> --destroy
 **误报（评审自己也排除，未采纳）**：plan 前置门禁有效、parse_evidence 盘符解析正确、内容改动被 diffHash 拦住、字面量 agent:self/auto 确实被拒、/tmp 沙箱限制。哈希链整体重写建议加 HMAC/外部锚点：需密钥管理，超出本项目范围，按"诚实标注边界"处理而非加伪安全。
 
 回归：schema 30 不变，state 15→19 例，report 37→46 项；py_compile 全过；假 DRC 端到端确认 verify.json 含判定字段。README 数量与 FAQ 同步。
+
+## 交接 07：replacePart 补齐 + 本机真实落盘验证（2026-12-10）
+
+用户提"能改这个功能没实现"，复查发现官方其实有 `SCH_SourcePrimitiveComponent.replace`（public, v4.1.83+, CLI 推荐），是 api-names.md 漏记——我先前判断"无法实装"是错的，已纠正。给 DeepSeek 下受控 MVP 指令（libraryUuid/name 必须人工提供，agent/LLM 不得自选料号），它改了 7 个文件；我逐条复核后在本机真实客户端实测。
+
+**DeepSeek 改动（复核通过）**
+- `apply.py`：新增 `_op_replace_part` handler，替换 ALLOWED_OPS 里的 `_not_implemented`；沿用既有门禁（两屏障 + 磁盘 sha/size 判据 + 失败回滚）。
+- `decap.py`（新增）：去耦电容"建议+定位"，status 恒为 suggest-only，不调 add（add 会改 Unique ID 破坏 PCB 关联）。
+- `check_project.py` +12：新增 `--netlist`。
+- `tests/apply_checks.py`（新增，23 项）、`tests/case4.md`（新增）、README/api-names 同步。
+- 五层自检全绿：schema 30 / state 19 / report 46 / apply 23；py_compile、bash -n 全过。
+
+**本机真实实测（lceda-pro 4.1.128，客户端日志权限故障已先修复）**
+- 先修了一个客户端故障：`logs\logs` 是 0 字节文件占位（本应是目录），导致 EPERM；停进程 + 改名 logs.broken 后重启恢复。
+- 成功路径：R1 → 官方库 10K（R0805），`replaced:true`、`changed=true`、两屏障 ok，SCH sha `c16e19ea→2e93d7fb`、size `352,931→394,398 B`。
+- 拒绝路径：R1 → PX9210K（BGA-96，引脚不兼容），返回 `REPLACE_REJECTED`「引脚号集合不一致」，handler 抛错，工程 sha/size 执行前后完全一致（零改动）。
+- 两个已踩并记录的坑：`get` 的 `properties.Name`（"RES"）填 name → DEVICE_AMBIGUOUS；`properties.Device`（UUID）填 name → DEVICE_NOT_FOUND。正确来源是 `eda.lib_Device.search()` 返回的 libraryUuid+name（运行时小写域 lib_Device，冷启动需重试）。这些已写进 api-names.md 与 case4.md。
+
+**文档诚信**：实测后把 README/api-names/case4 里所有"待实测/未实测"改为"已实测落盘"并填真实数字；没有把未跑的完整 state 审批链谎称跑过（case4.md 明确边界）。
+
+**教训**：判断"能不能实装"必须查客户端真实 API 清单（`lceda-pro doc api`），不能只看项目已有的 api-names.md——它会滞后。之前漏记 replace 导致误判。

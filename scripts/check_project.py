@@ -225,6 +225,9 @@ def main(argv=None) -> int:
     p.add_argument('--node', default=None, help='node 可执行文件路径（运行 eda.js）')
     p.add_argument('--design', default=None, help='design.json 路径；本地 DRC 用它取工程自身规则')
     p.add_argument('--json', action='store_true', help='只输出 JSON')
+    p.add_argument('--netlist', default=None,
+                   help='可选：网表 JSON（{"parts":[{"designator","device","pins":{...}}]}）；'
+                        '提供时额外输出去耦建议（仅建议，不参与判定）')
     args = p.parse_args(argv)
 
     project = os.path.abspath(args.project)
@@ -260,6 +263,15 @@ def main(argv=None) -> int:
     result['localDrc'] = collect_local_drc(project, args.bridge, out_dir,
                                            resolve_node(args.node), args.design)
     result['deliverables'] = collect_deliverables(project)
+
+    # 可选的去耦建议（只报不改，不参与 status 判定）
+    if args.netlist:
+        import decap  # 局部导入：没有 --netlist 时不引入额外依赖
+        with open(args.netlist, encoding='utf-8') as f:
+            result['decoupling'] = decap.analyze(json.load(f))
+    else:
+        result['decoupling'] = {'status': 'not-provided',
+                                'note': '未提供 --netlist，未做去耦建议'}
 
     # 汇总判定：只认客户端 DRC
     cd = result['clientDrc']

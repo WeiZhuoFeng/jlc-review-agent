@@ -320,6 +320,143 @@ return {
 
 
 # --------------------------------------------------------------------------
+# op：替换器件（受限 MVP：目标器件由提案人工提供，agent/LLM 不得自选）
+# --------------------------------------------------------------------------
+def _op_replace_part(ctx, change: dict) -> dict:
+    """替换原理图器件。
+
+    约束（写死在本函数里，不靠文档约定）：
+      * 目标器件必须由 proposal 的 params 显式给出 libraryUuid + name，
+        本函数**不提供任何默认值、不做候选料号推荐**——快照为空，没有事实来源。
+      * replace 由 EDA 内部按 libraryUuid + name 做容差判定；不接受时返回
+        REPLACE_REJECTED 且**完全不改动**工程，此时直接失败回滚。
+      * replace 返回 ok 只表示进了 Source 队列；必须等两个屏障，并用 get 复核
+        器件确实变了，最后以磁盘 .esch2 的 sha256/size 变化为准。
+    """
+    params = change.get('params') or {}
+    library_uuid = params.get('libraryUuid')
+    name = params.get('name')
+    if not isinstance(library_uuid, str) or not library_uuid.strip():
+        raise ValueError('sch.replacePart 缺少 params.libraryUuid（必须由提案人工提供，'
+                         '不得由 agent/LLM 自选）')
+    if not isinstance(name, str) or not name.strip():
+        raise ValueError('sch.replacePart 缺少 params.name（目标库内唯一名称，'
+                         '必须由提案人工提供）')
+
+    ref = (change.get('target') or {}).get('ref') or ''
+    if not ref or '.' in ref:
+        raise ValueError('sch.replacePart 的 target.ref 应为器件位号（如 R1），收到：%r' % ref)
+    designator = ref
+
+    js = """
+const DESIGNATOR = %s;
+const LIBRARY_UUID = %s;
+const NAME = %s;
+
+await eda.dmt_Project.waitForReady(undefined, 60000);
+
+// 实测：waitForReady 返回 true 后 getCurrentProjectInfo() 仍可能为 null，必须轮询
+let proj = null;
+for (let i = 0; i < 120; i++) {
+  proj = await eda.dmt_Project.getCurrentProjectInfo();
+  if (proj && proj.uuid) break;
+  await new Promise(function (r) { setTimeout(r, 500); });
+}
+if (!proj || !proj.uuid) throw new Error('PROJECT_NOT_READY_AFTER_POLL');
+
+// 实测：工程树也可能滞后，必须轮询
+let schs = [], pages = [];
+for (let i = 0; i < 120; i++) {
+  schs = (await eda.dmt_Schematic.getAllSchematicsInfo()) || [];
+  pages = (await eda.dmt_Schematic.getAllSchematicPagesInfo()) || [];
+  if (schs.length && pages.length) break;
+  await new Promise(function (r) { setTimeout(r, 500); });
+}
+if (!pages.length) throw new Error('SCH_PAGE_NOT_FOUND_AFTER_POLL');
+
+const identity = { projectId: proj.uuid, schematicName: schs[0].name, pageName: pages[0].name };
+
+const tabId = await eda.dmt_EditorControl.openDocument(pages[0].uuid);
+if (!tabId) throw new Error('OPEN_PAGE_FAILED');
+const ready = await eda.dmt_EditorControl.waitForDocumentReady(tabId, 60000);
+if (!ready) throw new Error('PAGE_NOT_READY');
+
+const beforeComp = await eda.sch_SourcePrimitiveComponent.get(
+  Object.assign({}, identity, { designator: DESIGNATOR }));
+if (!beforeComp || !beforeComp.ok) {
+  throw new Error('COMPONENT_NOT_FOUND: ' + JSON.stringify(beforeComp && beforeComp.error));
+}
+const primitiveId = beforeComp.value.primitiveId;
+const beforeProps = JSON.stringify(beforeComp.value.properties || {});
+
+const res = await eda.sch_SourcePrimitiveComponent.replace(Object.assign({}, identity, {
+  primitiveId: primitiveId, libraryUuid: LIBRARY_UUID, name: NAME
+}));
+if (!res || !res.ok) {
+  const err = (res && res.error) || {};
+  throw new Error('REPLACE_FAILED: ' + (err.code || 'UNKNOWN') + ' ' + (err.message || ''));
+}
+
+const consistent = await eda.sch_Document.waitForAllDocsConsistent({ timeoutMs: 60000 });
+const persist = await eda.sch_SourceDocument.waitForPersistReady({ projectId: proj.uuid, timeoutMs: 120000 });
+
+// 复核：器件属性必须真的变了（replace 返回 ok 只代表进了队列）
+const afterComp = await eda.sch_SourcePrimitiveComponent.get(
+  Object.assign({}, identity, { designator: DESIGNATOR }));
+if (!afterComp || !afterComp.ok) {
+  throw new Error('COMPONENT_GONE_AFTER_REPLACE: ' + JSON.stringify(afterComp && afterComp.error));
+}
+const afterProps = JSON.stringify(afterComp.value.properties || {});
+
+return {
+  designator: DESIGNATOR, primitiveId: primitiveId,
+  libraryUuid: LIBRARY_UUID, name: NAME,
+  changed: beforeProps !== afterProps,
+  beforeProps: beforeProps, afterProps: afterProps,
+  consistent: consistent, persist: persist
+};
+""" % (json.dumps(designator), json.dumps(library_uuid.strip()), json.dumps(name.strip()))
+
+    sch_path = _find_first(ctx.project_dir, 'sch', '.esch2')
+    if not sch_path:
+        raise RuntimeError('找不到原理图源文件（sch/**/*.esch2）')
+    before = _file_state(sch_path)
+
+    value = _run_in_eda_session(ctx, js, watch=[(sch_path, before)])
+    if not value:
+        raise RuntimeError('sch.replacePart 未返回结果')
+    consistent = value.get('consistent') or {}
+    persist = value.get('persist') or {}
+    if not consistent.get('ok'):
+        raise RuntimeError('waitForAllDocsConsistent 未通过：%r' % (consistent,))
+    if not persist.get('ok'):
+        raise RuntimeError('waitForPersistReady 未通过：%r' % (persist,))
+    if value.get('changed') is not True:
+        raise RuntimeError('sch.replacePart 未生效：器件属性前后一致（可能被内部容差判定拒绝）')
+
+    # 红线：不认 API 返回 true，只认磁盘真的变了
+    after = _file_state(sch_path)
+    if not after or after['sha256'] == before['sha256']:
+        raise RuntimeError('sch.replacePart 未落盘：原理图 SHA-256 未变（%s）'
+                           % (before or {}).get('sha256', '')[:12])
+
+    return {
+        'designator': value.get('designator'),
+        'primitiveId': value.get('primitiveId'),
+        'libraryUuid': value.get('libraryUuid'),
+        'name': value.get('name'),
+        'replaced': True,
+        'diskChanged': {
+            'beforeSha': before['sha256'][:12], 'afterSha': after['sha256'][:12],
+            'size': after['size'],
+            'shaBefore': before['sha256'][:12], 'shaAfter': after['sha256'][:12],
+            'sizeBefore': before['size'], 'sizeAfter': after['size'],
+            'sizeDelta': after['size'] - before['size'],
+        },
+    }
+
+
+# --------------------------------------------------------------------------
 # op：原理图 → PCB 同步（Import Changes 的自动化）
 # --------------------------------------------------------------------------
 def _op_import_changes(ctx, change: dict) -> dict:
@@ -416,7 +553,7 @@ def _not_implemented(op: str):
 # --------------------------------------------------------------------------
 ALLOWED_OPS = {
     'sch.setNoConnect': _op_set_no_connect,
-    'sch.replacePart': _not_implemented('sch.replacePart'),
+    'sch.replacePart': _op_replace_part,
     'sch.addDecap': _not_implemented('sch.addDecap'),
     'sch.fixNetLabel': _not_implemented('sch.fixNetLabel'),
     'pcb.importChanges': _op_import_changes,

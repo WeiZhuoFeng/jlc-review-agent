@@ -12,7 +12,7 @@
 
 核心取向是**人在回路**：Agent 不替工程师拍板，只负责把「哪里有问题、建议怎么改、改完验证了什么」讲清楚，把决定权留在人手上。
 
-> 当前状态：**核心闭环已打通（2026-12-09）**。审查 Skill 契约、规则表、7 个脚本、3 个测试案例均已实现；审批门禁（哈希链、无后门、白名单）可验证；`apply` 已接入真实 EDA 会话，`sch.setNoConnect` + `pcb.importChanges` 实测让客户端 DRC 归零（`passed:true`）。其余 6 个 op 仍为占位，属已知限制，详见 [审查 Skill](#审查-skill) 与 [状态](#状态与路线图)。
+> 当前状态：**核心闭环已打通（2026-12-09）**。审查 Skill 契约、规则表、8 个脚本、3 个测试案例均已实现；审批门禁（哈希链、无后门、白名单）可验证；`apply` 已接入真实 EDA 会话，`sch.setNoConnect` + `pcb.importChanges` 实测让客户端 DRC 归零（`passed:true`）；`sch.replacePart` 受限 MVP 已实装并本机实测落盘（白名单 9 个 op 中 3 个可写）。其余 5 个 op 仍为占位，属已知限制，详见 [审查 Skill](#审查-skill) 与 [状态](#状态与路线图)。
 
 ## 目标验收表
 
@@ -20,7 +20,7 @@
 
 | # | 立项目标 | 验收标准 | 当前状态 | 证据 |
 |---|---|---|---|---|
-| 1 | 人在回路审查 Agent：检查→方案→审批→改版→复验 | 自然语言发起检查，输出带证据的问题清单与 diff，审批后才改，改完自动复验 | ✅ **达成**：核心闭环全链实测通过（2 个入库 op），`verify` 拿到 `passed:true` 且重开不回退；其余 6 个 op 占位属已知限制 | [闭环已打通](#闭环已打通2026-12-09)、[case3](tests/case3.md) |
+| 1 | 人在回路审查 Agent：检查→方案→审批→改版→复验 | 自然语言发起检查，输出带证据的问题清单与 diff，审批后才改，改完自动复验 | ✅ **达成**：核心闭环全链实测通过（3 个入库 op：setNoConnect / importChanges / replacePart），`verify` 拿到 `passed:true` 且重开不回退；其余 5 个 op 占位、`sch.addDecap` 只出建议，属已知限制 | [闭环已打通](#闭环已打通2026-12-09)、[case3](tests/case3.md) |
 | 2 | 检查范围：DRC / DFM / 供应链 / 叠层阻抗 / 需求一致性 | 每项有判定依据；确定性项走规则、语义项走 LLM；证据落盘 | ✅ 达成：五项判定依据齐备（3 份规则表 + 语义层契约 + 证据落盘）；DRC/DFM 有实测证据，供应链/叠层缺真实输入时按规则输出 `indeterminate`（非失败，不推测） | [rules/](rules/)、[判定来源](skills/review/SKILL.md)、[证据目录](tests/evidence/) |
 | 3 | 改版边界：原理图级 + PCB 局部；禁止全自动布局布线与从零生成整板 | 写操作白名单机器可读，列表外一律拒绝 | ✅ 完成 | [apply.py](scripts/apply.py)、[SKILL.md](skills/review/SKILL.md) |
 | 4 | 审批门禁：显式批准、落盘可审计、可回滚 | 未批准零改动；无跳过参数；哈希链可发现朴素改写；改前快照失败回滚。**无密钥哈希链不防有权重写**，见 FAQ | ✅ 完成并通过门禁回归 | [case3](tests/case3.md)、[schema](.review/decision-log.schema.json) |
@@ -30,7 +30,7 @@
 | 8 | 模型验证：基于 DSH（DeepSeek）运行全部案例 | 记录模型版本、运行命令与结果 | ✅ 完成（DeepSeek-V4.1-Flash） | [三个案例](#测试案例与预期结果)、DEVLOG.md |
 | 9 | 演示视频 | 展示项目结构、检查能力、审批门禁与已知限制 | ⬜ 待录制 | 录制脚本见工作区过程文件（不入库） |
 
-> 目标 1 核心闭环已打通，未实装的 6 个 op 如实列为已知限制；目标 2 的五项判定依据齐备，其中供应链/叠层缺真实输入时按规则输出 `indeterminate`（**有判定依据但不猜测**，非失败、非隐瞒），详见「已知限制」。其余目标均可按表中证据核验。
+> 目标 1 核心闭环已打通，未实装的 5 个 op（另 `sch.addDecap` 仅建议）如实列为已知限制；目标 2 的五项判定依据齐备，其中供应链/叠层缺真实输入时按规则输出 `indeterminate`（**有判定依据但不猜测**，非失败、非隐瞒），详见「已知限制」。其余目标均可按表中证据核验。
 
 ## 使用场景
 
@@ -172,7 +172,7 @@ python tests/report_checks.py                                    # 46 项报告�
 ### 两个必读说明
 
 - **无 bridge 时输出 `indeterminate` 是正确行为，不是失败**：确定性判定要求 `doctor` 三项均正常；没有客户端会话时 Skill 会如实报"不可判定"，不会假装通过。
-- **`apply` 已接入真实 EDA**（2026-12-09）：`sch.setNoConnect` 与 `pcb.importChanges` 均已实装，全链实测 `verify` 拿到 `passed:true`。其余 6 个 op 仍为占位，走到会抛未实现 → 回滚 → 记 `aborted`，这是**已知限制而非 bug**。
+- **`apply` 已接入真实 EDA**（2026-12-09）：`sch.setNoConnect` 与 `pcb.importChanges` 均已实装，全链实测 `verify` 拿到 `passed:true`；`sch.replacePart` 受限 MVP 已实测落盘（需提案提供 libraryUuid+name；R1→10K 实测 SCH 352,931→394,398 B）。其余 5 个 op 仍为占位，走到会抛未实现 → 回滚 → 记 `aborted`，这是**已知限制而非 bug**。
 - **成功判据是磁盘，不是返回值**：`importChanges` / `save()` 返回 `true` 都不代表已写盘，op 成功一律看 `pcb/*.epcb2` 的 sha/size 是否真的变了。
 
 ## 能力矩阵：哪些能改、哪些只能报、哪些直接拒
@@ -184,8 +184,22 @@ python tests/report_checks.py                                    # 46 项报告�
 | ✅ 能改（实测落盘） | `sch.setNoConnect` | 已实现 | 给引脚打 No-Connect；实测 SCH 352,931→354,339 B、`NO_CONNECT` 0→1 |
 | ✅ 能改（实测落盘） | `pcb.importChanges` | 已实现 | 原理图→PCB 同步；必须显式 `pcb_Document.save()`，以磁盘 sha/size 为准 |
 | ✅ 能改（非 EDA 写入） | `deliverable.rename` | 已实现 | 交付物改名；限工程根目录内、不覆盖已有文件 |
-| ⚠️ 只能报（占位） | `sch.replacePart`、`sch.addDecap`、`sch.fixNetLabel`、`pcb.silkAvoid`、`pcb.edgeFit`、`pcb.keepout` | 未实现 | 走到会拒绝执行并回滚、记 `aborted`，**不假装成功** |
+| ✅ 能改（实测落盘） | `sch.replacePart` | **已实测**（2026-12-10） | 用 `sch_SourcePrimitiveComponent.replace` 换器件；**`libraryUuid` + `name` 必须由提案人工提供**，agent/LLM 不得自选料号；内部容差判定拒绝时返回 `REPLACE_REJECTED` 且工程零改动 |
+| ⚠️ 只能报（建议+定位） | `sch.addDecap` | **只出建议** | `scripts/decap.py` 分析网表，报出缺去耦的电源引脚并给放置建议；**不调用 `add`**（会改 Unique ID、破坏与 PCB 关联） |
+| ⚠️ 只能报（占位） | `sch.fixNetLabel`、`pcb.silkAvoid`、`pcb.edgeFit`、`pcb.keepout` | 未实现 | 走到会拒绝执行并回滚、记 `aborted`，**不假装成功** |
 | ⛔ 直接拒 | 白名单外的一切操作 | 拒绝 | `plan.py` 的 `OPS` 与 `apply.py` 的 `ALLOWED_OPS` 双重白名单；无 `--force` / `--yes` / `--skip-approve` 后门 |
+
+### 能力路线图（哪些会从 ⚠️ 变 ✅）
+
+| 操作 | 目标状态 | 前置条件 | 计划 |
+|---|---|---|---|
+| `sch.replacePart` | ✅ 已能改（受限，已实测） | 提案提供 `libraryUuid`+`name` | 本机实测通过（见 `tests/case4.md`）：成功 R1→10K 落盘、失败 `REPLACE_REJECTED` 零改动 |
+| `sch.addDecap` | ⚠️ 建议 → ✅ 半自动 | `add` 的 Unique ID 与 PCB 关联方案 | 先做建议（已完成），再评估 `add` 的关联修复 |
+| `sch.fixNetLabel` | ⚠️ 占位 → ✅ | 网络重命名的跨页引用一致性 | 未排期 |
+| `pcb.silkAvoid` / `pcb.edgeFit` / `pcb.keepout` | ⚠️ 占位 → ✅ | 几何计算 + 可回滚的 PCB 局部写入 | 未排期 |
+| 供应链候选料号推荐 | — | **先采集 `rules/supply-chain.json` 快照** | 数据为空前不做推荐 |
+
+> 原则：**每一步都先"能报"再"能改"，且始终保留人工审批**；未实测的能力一律标 ⚠️，不提前写成 ✅。
 
 按审查维度的能力边界：
 
@@ -228,7 +242,7 @@ python scripts/report.py --inspect tests/evidence/quickstart/inspect.json \
 A：恰恰相反。缺判定所需的通道或数据时（如客户端未连接、供应链快照为空、工程未声明叠层），如实报"不可判定"是**正确行为**，不是失败。HTML 报告的"待人工确认"区块会列出缺什么、怎么补数据。
 
 **Q：为什么某个 op 报"未实现"？**
-A：见上方能力矩阵。那 6 个 op 是明确的占位，走到会拒绝并回滚、记 `aborted`，不会假装成功。这是诚信红线，不是 bug。
+A：见上方能力矩阵。那 5 个 op 是明确的占位（`sch.addDecap` 只出建议、不写工程），走到会拒绝并回滚、记 `aborted`，不会假装成功。这是诚信红线，不是 bug。
 
 **Q：为什么 `doctor` 三项不全绿就没有结论？**
 A：本作品的 DRC 判定**只认客户端** `pcb_Drc.check(true,false,false)` 的布尔值；本地 `drc.js` 是 AABB 近似，只作线索、`advisory`，不参与判定。客户端连不上时无法给出确定结论。
@@ -360,7 +374,7 @@ node scripts/eda.js run --dir <project>.eprj3 --file export.js --pcb --save
 
 ## 审查 Skill
 
-本节描述已落地的审查 Skill。**契约、门禁、真实 EDA 写入（2 个 op）与复验闭环均已实现并实测通过**；其余 6 个 op 仍为占位（见「已知限制」）。
+本节描述已落地的审查 Skill。**契约、门禁、真实 EDA 写入（setNoConnect / importChanges 实测通过，replacePart 受限 MVP 已实测落盘）与复验闭环均已实现**；其余 5 个 op 仍为占位（见「已知限制」）。
 
 ### 目录
 
@@ -491,7 +505,7 @@ python scripts/report.py \
 
 | 限制 | 现状 | 下一步 |
 |---|---|---|
-| ~~`sch.setNoConnect` 等写入未接真实 EDA~~ | **已打通**（2026-12-09）：`sch.setNoConnect` + `pcb.importChanges` 已实装并通过全链，`verify` 拿到 `passed:true` | 其余 6 个 op 仍为占位，按需逐个接入 |
+| ~~`sch.setNoConnect` 等写入未接真实 EDA~~ | **已打通**（2026-12-09）：`sch.setNoConnect` + `pcb.importChanges` 已实装并通过全链，`verify` 拿到 `passed:true`；`replacePart` 受限 MVP 已实测落盘 | 其余 5 个 op 仍为占位，按需逐个接入 |
 | **入库 op 的落盘判据** | op 成功只认磁盘 sha/size 变化；`save()` 返回 true 不作数 | 新增 op 时必须沿用同一判据 |
 | **供应链数据未采集** | `rules/supply-chain.json` 的 `snapshot.parts` 为 `[]`，`status: not-collected` | 按 `collectionProtocol` 采集真实 C 号与库存，填入并注明渠道与时间 |
 | **叠层/阻抗无工程声明** | 缺数据即 `indeterminate` | 在工程中声明叠层后再对照 |
