@@ -516,11 +516,14 @@ def main(argv=None) -> int:
         rollback(project_dir, snapshot_dir)
         # 清理上一轮成功残留的 summary：同一 case 重跑失败时，旧的成功数字
         # 若留在原路径，会被 report.py 当作本轮实测读取（假成功）。失败即移除。
+        # summaryRemoved 反映“是否真的删了”，不是“是否传了 --summary”。
+        summary_removed = False
         if args.summary:
             stale = os.path.abspath(args.summary)
             if os.path.isfile(stale):
                 try:
                     os.remove(stale)
+                    summary_removed = True
                 except OSError:
                     pass
         state.main(['append', '--log', args.log, '--schema', args.schema,
@@ -528,7 +531,7 @@ def main(argv=None) -> int:
                     '--target-kind', 'project', '--target-ref', os.path.basename(project_dir),
                     '--note', '写入失败并已回滚：%s' % exc])
         print(json.dumps({'ok': False, 'rolledBack': True, 'error': str(exc),
-                          'summaryRemoved': bool(args.summary)}, ensure_ascii=False))
+                          'summaryRemoved': summary_removed}, ensure_ascii=False))
         return 3
 
     print(json.dumps({'ok': True, 'applied': len(done), 'snapshot': snapshot_dir,

@@ -194,9 +194,14 @@ def render_apply_summary(summary) -> str:
         out.append("</table>")
     verify = summary.get("verify") or {}
     if verify:
+        # Python bool 格式化成 True/False（大写），与第四节复验段的 passed:true
+        # 写法不一致；这里显式转小写，保证同一报告里 passed 的写法统一。
+        passed = verify.get("passed")
+        passed_label = ("true" if passed is True else
+                        "false" if passed is False else "未提供")
         out.append('<p class="meta">复验：%ss · %s · %s</p>' % (
             esc(verify.get("elapsedSec")), esc(verify.get("status")),
-            badge(verify.get("passed"), "passed:%s" % verify.get("passed"))))
+            badge(passed, "passed:%s" % passed_label)))
     return "\n".join(out)
 
 

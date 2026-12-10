@@ -81,12 +81,28 @@ def test_nested_disk_changed_fields():
 
 
 def test_compare_no_extension():
-    """第二轮评审：无扩展名截图应降级为文字，不产出坏 <img>。"""
-    # 用仓库内确存在但无扩展名的文件（.gitkeep 有点，故用临时构造路径判定逻辑分支）
-    # 直接验证“不存在路径”的降级分支，以及无扩展名分支由 main 的 ext 判断覆盖。
-    h = r.render_compare('/definitely/not/exist/before.png', None)
-    check('<img' not in h, '不存在的截图不得产出 img 标签')
-    check('muted' in h, '不存在的截图应降级为 muted 文字')
+    """第二轮评审：无扩展名截图应降级为文字，不产出坏 <img>。
+
+    用一个真实存在的无扩展名临时文件，真正覆盖 render_compare 的
+    “无扩展名”分支（不是用不存在路径冒充）。
+    """
+    import tempfile
+    tmpdir = tempfile.mkdtemp(prefix='report-check-')
+    noext = os.path.join(tmpdir, 'screenshot')
+    with open(noext, 'wb') as f:
+        f.write(b'\x89PNG\r\n\x1a\n')  # 内容像 PNG，但没有扩展名
+    try:
+        h = r.render_compare(noext, None)
+        check('无图片扩展名' in h, '无扩展名截图必须命中“跳过展示”分支')
+        check('<img' not in h, '无扩展名截图不得产出 img 标签')
+    finally:
+        os.remove(noext)
+        os.rmdir(tmpdir)
+
+    # 不存在路径的降级分支单独覆盖
+    h2 = r.render_compare('/definitely/not/exist/before.png', None)
+    check('<img' not in h2, '不存在的截图不得产出 img 标签')
+    check('muted' in h2, '不存在的截图应降级为 muted 文字')
 
 
 def test_collect_pending_sources():
