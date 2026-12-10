@@ -22,12 +22,22 @@ if (Test-Path $refSrc) {
 }
 Write-Host "已复制 SKILL.md 与 reference/api-names.md 到 $Dest" -ForegroundColor Green
 
+# 写仓库指针：SKILL.md 的 scripts/ / rules/ / tests/ / .review/ 等相对路径
+# 仍以仓库根为基准，不复制这些文件到技能目录（避免规则/schema 双重事实来源）。
+$pointer = [ordered]@{
+    repoRoot = $Repo
+    note = 'SKILL.md 中的所有相对路径以此 repoRoot 为基准解析；rules/scripts/schema 不随技能目录复制。'
+}
+$pointerJson = $pointer | ConvertTo-Json -Depth 3
+[System.IO.File]::WriteAllText((Join-Path $Dest '_repo-pointer.json'), $pointerJson, (New-Object System.Text.UTF8Encoding($false)))
+Write-Host "已写入仓库指针 $Dest\\_repo-pointer.json" -ForegroundColor Green
+
 $prompt = Join-Path $Repo 'install\START_PROMPT.txt'
 $text = @'
 请加载仓库 skills/review/SKILL.md（含 reference/api-names.md）作为审查 Skill，并说"按这个执行"。
 之后我会给出工程路径，请按 inspect → plan → await_confirm → apply → verify 走；
 到 await_confirm 必须停下等我本人批准，不得自行写入工程。
 '@
-$text | Set-Content -Path $prompt -Encoding UTF8
+[System.IO.File]::WriteAllText($prompt, $text, (New-Object System.Text.UTF8Encoding($false)))
 Write-Host "DSH 新窗口启动提示词已写入：$prompt"
 Write-Host "注意：DSH 是否自动扫描技能目录未确认；若未自动加载，请在新窗口粘贴 START_PROMPT.txt 的内容。" -ForegroundColor Yellow

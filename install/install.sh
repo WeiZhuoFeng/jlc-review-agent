@@ -45,22 +45,51 @@ for spec in \
 done
 
 echo "== 3/4 doctor 自检 =="
+DOCTOR_OK=false
 if [ -n "${CLI_EXE:-}" ]; then
-  "$CLI_EXE" doctor
+  doctor_out="$("$CLI_EXE" doctor 2>&1)"
   "$CLI_EXE" mode query
+  if printf '%s' "$doctor_out" | grep -q '"ok"[[:space:]]*:[[:space:]]*true' && \
+     printf '%s' "$doctor_out" | grep -q '"connected"[[:space:]]*:[[:space:]]*true'; then
+    DOCTOR_OK=true
+    echo "doctor: ok=true / connected=true，客户端连接正常"
+  else
+    echo "警告：doctor 未返回 ok/connected 均为 true，客户端可能未登录或版本不匹配。" >&2
+    printf '%s\n' "$doctor_out" >&2
+  fi
 else
   echo "跳过 doctor：客户端未找到"
 fi
 
 echo "== 4/4 写 env.json =="
-python3 - "$NODE_EXE" "$CLI_EXE" "$TOOLS" "$ENV_JSON" <<'PY'
+# python3 可能不存在（如某些 Windows Git Bash）；缺失时明确报错退出，不静默跳过。
+if command -v python3 >/dev/null 2>&1; then
+  PYTHON_BIN=python3
+elif command -v python >/dev/null 2>&1; then
+  PYTHON_BIN=python
+else
+  echo "错误：未找到 python3 / python，无法生成 env.json，请先安装 Python 3。" >&2
+  exit 1
+fi
+
+# Git Bash 下 $REPO 形如 /c/... ，Windows 原生 Python 不认 POSIX 路径；
+# 用 cygpath -w 转成 C:\\... 再写进 env.json。非 Git Bash 保持原样。
+BRIDGE_TOOLS="$TOOLS"
+if command -v cygpath >/dev/null 2>&1; then
+  case "$TOOLS" in
+    /?/*) BRIDGE_TOOLS="$(cygpath -w "$TOOLS")" ;;
+  esac
+fi
+
+"$PYTHON_BIN" - "$NODE_EXE" "$CLI_EXE" "$BRIDGE_TOOLS" "$ENV_JSON" "$DOCTOR_OK" <<'PY'
 import json, sys
-node, client, tools, out = sys.argv[1:5]
+node, client, tools, out, doctor_ok = sys.argv[1:6]
 obj = {
     "node": node or None,
     "client": client or None,
     "bridge": "%s/easyeda-eprj3/scripts/eda.js" % tools if node else None,
     "skillsDir": tools,
+    "doctorOk": doctor_ok == "true",
 }
 with open(out, "w", encoding="utf-8") as f:
     json.dump(obj, f, ensure_ascii=False, indent=2)

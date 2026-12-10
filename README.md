@@ -338,7 +338,7 @@ node scripts/eda.js run --dir <project>.eprj3 --file export.js --pcb --save
 - [x] 写入白名单接真实 EDA + 网表同步（Import Changes），打通复验闭环（2026-12-09，`passed:true`）
 - [x] 证据可视化：HTML 审查报告 + 待人工确认区块 + 审批链时间线 + 实测数字 + 前后截图对照（2026-12-10）
 - [x] 一键安装脚本（路径自动探测）+ Skill 自动加载脚本（2026-12-10）
-- [x] `apply.py` 成功后直接落盘 apply-summary.json（不再靠 DEVLOG 转录）
+- [x] `apply.py` 加 `--summary`：新跑次成功后可直接落盘 apply-summary.json（`sourceType=apply-runtime`）；**仓库内 case3 样例仍是早期 DEVLOG 转录**（`transcribed-from-devlog`），未用新参数重跑，故保留历史来源标注
 - [ ] 供应链数据采集（当前快照为空）
 
 ## 记录约定

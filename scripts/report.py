@@ -27,6 +27,8 @@ import argparse
 import html
 import json
 import os
+import shutil
+import sys
 from datetime import datetime
 
 CSS = """
@@ -141,22 +143,34 @@ def render_apply_summary(summary) -> str:
     if not summary:
         return '<p class="muted">未提供 apply-summary.json，无实测数字可展示。</p>'
     source = summary.get("sourceType") or "未提供"
-    origin = ("由 apply.py 成功后直接落盘" if source == "apply-runtime"
-              else "人工转录自 %s" % (summary.get("source") or "DEVLOG"))
-    out = ['<div class="note">数据来源：<strong>%s</strong>（sourceType=<code>%s</code>）。'
-           '数字来自 handler 的 diskChanged，已按磁盘 sha / size 复核。</div>' % (esc(origin), esc(source))]
+    if source == "apply-runtime":
+        origin = "由 apply.py 成功后直接落盘"
+        # 只有运行时落盘的数字，才可以说“本次已按磁盘复核”——handler 在写入前
+        # 确实重新读了磁盘 sha/size。转录数字绝不能套用这句话（诚信红线）。
+        reliability = "数字取自各 op 的 diskChanged，apply 时已按磁盘 sha / size 复核。"
+    else:
+        origin = "人工转录自 %s" % (summary.get("source") or "DEVLOG")
+        reliability = ("<strong>本次运行未复核</strong>：这些数字是人工从 DEVLOG 转录的，"
+                       "未在本轮 apply 中重新读磁盘校验；仅作历史案例展示，不作为当前工程的实测证据。")
+    out = ['<div class="note">数据来源：<strong>%s</strong>（sourceType=<code>%s</code>）。%s</div>'
+           % (esc(origin), esc(source), reliability)]
     ops = summary.get("ops") or []
     if ops:
         out.append("<table><tr><th>操作</th><th>耗时</th><th>落盘前 sha</th><th>落盘后 sha</th><th>size</th></tr>")
         for op in ops:
             dc = op.get("diskChanged") or {}
-            # 兼容两种落盘结构：apply-runtime 的扁平 diskChanged，
+            # 兼容两种结构：apply-runtime 的扁平 diskChanged（新版已带全套字段），
             # 与早期 DEVLOG 转录的 schematic / pcb 嵌套结构。
+            # 取值顺序：显式全字段 > 嵌套 > 旧简写，避免只显示单侧绝对值。
             nested = op.get("schematic") or op.get("pcb") or {}
-            before = dc.get("beforeSha") or nested.get("shaBefore")
-            after = dc.get("afterSha") or nested.get("shaAfter")
-            size_before = nested.get("sizeBefore")
-            size_after = dc.get("size") or nested.get("sizeAfter")
+            before = (dc.get("shaBefore") or dc.get("beforeSha") or
+                      nested.get("shaBefore"))
+            after = (dc.get("shaAfter") or dc.get("afterSha") or
+                     nested.get("shaAfter"))
+            size_before = dc.get("sizeBefore") or nested.get("sizeBefore")
+            size_after = dc.get("sizeAfter") or nested.get("sizeAfter")
+            if size_after is None:
+                size_after = dc.get("size")  # 旧简写 size == after
             delta = dc.get("sizeDelta") or nested.get("sizeDelta")
             if size_before is not None and size_after is not None:
                 size_text = "%s → %s" % (size_before, size_after)
@@ -164,9 +178,14 @@ def render_apply_summary(summary) -> str:
                 size_text = str(size_after if size_after is not None else
                                 (("+%s" % delta) if delta else "—"))
             detail = []
-            if nested.get("noConnectBefore") is not None:
-                detail.append("NO_CONNECT %s→%s" % (
-                    nested.get("noConnectBefore"), nested.get("noConnectAfter")))
+            nc_before = dc.get("noConnectBefore")
+            nc_after = dc.get("noConnectAfter")
+            if nc_before is None:
+                nc_before = nested.get("noConnectBefore")
+            if nc_after is None:
+                nc_after = nested.get("noConnectAfter")
+            if nc_before is not None:
+                detail.append("NO_CONNECT %s→%s" % (nc_before, nc_after))
             out.append("<tr><td><code>%s</code></td><td>%ss</td><td><code>%s</code></td>"
                        "<td><code>%s</code></td><td>%s%s</td></tr>" % (
                            esc(op.get("op")), esc(op.get("elapsedSec")),
@@ -191,8 +210,13 @@ def render_compare(before: str | None, after: str | None) -> str:
     for path in (before, after):
         if path and os.path.isfile(path):
             # 图片以本地相对路径引用；HTML 与图片需放在同一目录树或用相对路径。
-            out.append('<td><img src="%s" style="max-width:100%%;border:1px solid #d8dee4" '
-                       'alt="%s"></td>' % (esc(os.path.basename(path)), esc(os.path.basename(path))))
+            name = os.path.basename(path)
+            if not os.path.splitext(name)[1]:
+                # 无扩展名时 <img> 可能不渲染，降级为文字提示而非静默产出坏图。
+                out.append('<td class="muted">%s（无图片扩展名，跳过展示）</td>' % esc(name))
+            else:
+                out.append('<td><img src="%s" style="max-width:100%%;border:1px solid #d8dee4" '
+                           'alt="%s"></td>' % (esc(name), esc(name)))
         else:
             out.append('<td class="muted">%s</td>' % esc(path or "未提供"))
     out.append("</tr></table>")
@@ -425,13 +449,21 @@ def main() -> int:
         os.makedirs(out_dir, exist_ok=True)
 
     # 截图复制到报告目录，保证 HTML 用相对路径就能显示（不依赖原图位置）。
-    import shutil
     copied = []
     for tag, src in (("before", args.before), ("after", args.after)):
-        if src and os.path.isfile(src):
-            dst = os.path.join(out_dir, "%s%s" % (tag, os.path.splitext(src)[1]))
+        if not (src and os.path.isfile(src)):
+            continue
+        ext = os.path.splitext(src)[1]
+        if not ext:
+            print("warn: 截图 %s 无扩展名，跳过复制" % src, file=sys.stderr)
+            continue
+        dst = os.path.join(out_dir, "%s%s" % (tag, ext))
+        try:
             shutil.copy2(src, dst)
             copied.append((tag, dst))
+        except OSError as exc:
+            # 权限不足 / 磁盘满 / 同名目录等不应让整个报告生成失败，降级为原路径文字。
+            print("warn: 截图复制失败 %s -> %s: %s" % (src, dst, exc), file=sys.stderr)
 
     with open(args.out, "w", encoding="utf-8") as f:
         f.write(build_html(inspect, diff, verify, log, pending, sources,

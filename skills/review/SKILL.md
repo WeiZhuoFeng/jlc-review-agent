@@ -11,6 +11,12 @@ description: >-
 > 本文件是**接口约定与判定口径**，不是实现。实现位于 `scripts/`，调用名一律查 `reference/api-names.md`，本文件不内联 API 拼写。
 >
 > 同一份 SKILL.md 必须能在 DSH 与 WorkBuddy 两个宿主运行：不依赖任一宿主的专有 API，不出现任何机器绝对路径。
+>
+> **安装位置与路径基准（重要）**：本文件可能被安装脚本复制到宿主技能目录（如 `~/.workbuddy/skills/reviews/`）。
+> 此时 `scripts/`、`rules/`、`tests/`、`.review/decision-log.schema.json` 等**仍以本仓库根目录为基准解析**，
+> 不随本文件移动；**不要把这些文件复制一份到技能目录**（会造成规则与 schema 的双重事实来源）。
+> 安装脚本会在技能目录写 `_repo-pointer.json`，其中 `repoRoot` 即仓库绝对路径；每次调用先读它，
+> 把本契约中出现的所有相对路径都拼到 `repoRoot` 上。若指针文件不存在，则在本仓库 clone 目录内直接运行，以当前目录为根。
 
 ---
 

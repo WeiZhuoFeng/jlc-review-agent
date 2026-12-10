@@ -276,6 +276,8 @@ return {
     if not sch_path:
         raise RuntimeError('找不到原理图源文件（sch/**/*.esch2）')
     before = _file_state(sch_path)
+    with open(sch_path, encoding='utf-8', errors='replace') as f:
+        no_connect_before = f.read().count('NO_CONNECT')
 
     value = _run_in_eda_session(ctx, js, watch=[(sch_path, before)])
     if not value or value.get('noConnect') is not True:
@@ -293,8 +295,10 @@ return {
         raise RuntimeError('setNoConnect 未落盘：原理图 SHA-256 未变（%s）'
                            % (before or {}).get('sha256', '')[:12])
     with open(sch_path, encoding='utf-8', errors='replace') as f:
-        if 'NO_CONNECT' not in f.read():
-            raise RuntimeError('setNoConnect 未落盘：原理图未出现 NO_CONNECT 记录')
+        no_connect_after = f.read().count('NO_CONNECT')
+    if no_connect_after <= no_connect_before:
+        raise RuntimeError('setNoConnect 未落盘：NO_CONNECT 数量未增加（%d → %d）'
+                           % (no_connect_before, no_connect_after))
 
     return {
         'designator': value.get('designator'),
@@ -302,8 +306,16 @@ return {
         'primitiveId': value.get('primitiveId'),
         'pinId': value.get('pinId'),
         'noConnect': True,
-        'diskChanged': {'beforeSha': before['sha256'][:12], 'afterSha': after['sha256'][:12],
-                        'size': after['size']},
+        # 字段与早期 DEVLOG 转录结构对齐，避免 report 兼容分支丢绝对值：
+        # 旧简写 beforeSha/afterSha/size 保留（向后兼容），同时补全套显式字段。
+        'diskChanged': {
+            'beforeSha': before['sha256'][:12], 'afterSha': after['sha256'][:12],
+            'size': after['size'],
+            'shaBefore': before['sha256'][:12], 'shaAfter': after['sha256'][:12],
+            'sizeBefore': before['size'], 'sizeAfter': after['size'],
+            'sizeDelta': after['size'] - before['size'],
+            'noConnectBefore': no_connect_before, 'noConnectAfter': no_connect_after,
+        },
     }
 
 
@@ -381,9 +393,12 @@ return { pcbUuid: pcbs[0].uuid, imported: imported, saved: saved,
                            % (before['size'], after['size']))
 
     return {'pcbUuid': value.get('pcbUuid'), 'imported': True, 'saved': True,
-            'diskChanged': {'beforeSha': before['sha256'][:12],
-                            'afterSha': after['sha256'][:12],
-                            'sizeDelta': after['size'] - before['size']}}
+            'diskChanged': {
+                'beforeSha': before['sha256'][:12], 'afterSha': after['sha256'][:12],
+                'sizeDelta': after['size'] - before['size'],
+                'shaBefore': before['sha256'][:12], 'shaAfter': after['sha256'][:12],
+                'sizeBefore': before['size'], 'sizeAfter': after['size'],
+            }}
 
 
 # --------------------------------------------------------------------------
@@ -499,12 +514,21 @@ def main(argv=None) -> int:
                              ensure_ascii=False), flush=True)
     except Exception as exc:  # noqa: BLE001
         rollback(project_dir, snapshot_dir)
+        # 清理上一轮成功残留的 summary：同一 case 重跑失败时，旧的成功数字
+        # 若留在原路径，会被 report.py 当作本轮实测读取（假成功）。失败即移除。
+        if args.summary:
+            stale = os.path.abspath(args.summary)
+            if os.path.isfile(stale):
+                try:
+                    os.remove(stale)
+                except OSError:
+                    pass
         state.main(['append', '--log', args.log, '--schema', args.schema,
                     '--state', 'aborted', '--from', 'apply', '--actor', args.actor,
                     '--target-kind', 'project', '--target-ref', os.path.basename(project_dir),
                     '--note', '写入失败并已回滚：%s' % exc])
-        print(json.dumps({'ok': False, 'rolledBack': True, 'error': str(exc)},
-                         ensure_ascii=False))
+        print(json.dumps({'ok': False, 'rolledBack': True, 'error': str(exc),
+                          'summaryRemoved': bool(args.summary)}, ensure_ascii=False))
         return 3
 
     print(json.dumps({'ok': True, 'applied': len(done), 'snapshot': snapshot_dir,

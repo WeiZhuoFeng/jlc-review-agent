@@ -14,6 +14,23 @@ cp "$SRC/SKILL.md" "$DEST/SKILL.md"
 [ -f "$SRC/reference/api-names.md" ] && cp "$SRC/reference/api-names.md" "$DEST/reference/api-names.md"
 echo "已复制 SKILL.md 与 reference/api-names.md 到 $DEST"
 
+# 写仓库指针：SKILL.md 的 scripts/ / rules/ / tests/ / .review/ 相对路径
+# 仍以仓库根为基准，不复制这些文件到技能目录（避免规则/schema 双重事实来源）。
+# Git Bash 下把 REPO 转成 Windows 路径，供 Windows 原生工具读取。
+POINTER_REPO="$REPO"
+if command -v cygpath >/dev/null 2>&1; then
+  case "$REPO" in
+    /?/*) POINTER_REPO="$(cygpath -w "$REPO")" ;;
+  esac
+fi
+cat > "$DEST/_repo-pointer.json" <<EOF
+{
+  "repoRoot": "$POINTER_REPO",
+  "note": "SKILL.md 中的所有相对路径以此 repoRoot 为基准解析；rules/scripts/schema 不随技能目录复制。"
+}
+EOF
+echo "已写入仓库指针 $DEST/_repo-pointer.json"
+
 PROMPT="$REPO/install/START_PROMPT.txt"
 cat > "$PROMPT" <<'EOF'
 请加载仓库 skills/review/SKILL.md（含 reference/api-names.md）作为审查 Skill，并说"按这个执行"。

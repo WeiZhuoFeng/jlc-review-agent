@@ -47,6 +47,9 @@ Write-Host "node    : $nodeExe"
 Write-Host "lceda   : $cliExe"
 
 Write-Host "== 2/4 下载官方 Skill ==" -ForegroundColor Cyan
+if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
+    Write-Warning "未找到 git，跳过官方 Skill 下载。请安装 git 后重跑，或手动把官方 Skill 放到 tools\\ 目录。"
+} else {
 if (-not (Test-Path $ToolsDir)) { New-Item -ItemType Directory -Path $ToolsDir | Out-Null }
 $skills = @(
     @{ Name = 'easyeda-cli';    Url = 'https://github.com/easyeda/easyeda-cli-skill' },
@@ -63,11 +66,22 @@ foreach ($s in $skills) {
         if ($LASTEXITCODE -ne 0) { Write-Warning "$($s.Name) 下载失败（网络？）；稍后手动放到 tools\$($s.Name)" }
     }
 }
+}  # /else（git 可用时）
 
 Write-Host "== 3/4 doctor 自检 ==" -ForegroundColor Cyan
+$doctorOk = $false
 if ($cliExe) {
-    & $cliExe doctor
+    # 捕获输出并校验关键字段，不把失败打印当成"自检通过"。
+    $doctorOut = (& $cliExe doctor 2>&1 | Out-String)
     & $cliExe mode query
+    if ($doctorOut -match '"ok"\s*:\s*true' -and $doctorOut -match '"connected"\s*:\s*true') {
+        $doctorOk = $true
+        Write-Host "doctor: ok=true / connected=true，客户端连接正常" -ForegroundColor Green
+    } else {
+        Write-Warning "doctor 未返回 ok/connected 均为 true，客户端可能未登录或版本不匹配。原始输出："
+        Write-Host $doctorOut
+        Write-Warning "请确保嘉立创 EDA 专业版已启动并登录，再重跑本脚本。"
+    }
 } else {
     Write-Warning "跳过 doctor：客户端未找到"
 }
@@ -78,8 +92,12 @@ $envObj = [ordered]@{
     client = $cliExe
     bridge = if ($nodeExe) { Join-Path $ToolsDir 'easyeda-eprj3\scripts\eda.js' } else { $null }
     skillsDir = $ToolsDir
+    doctorOk = $doctorOk
     generatedAt = (Get-Date).ToUniversalTime().ToString('o')
 }
-$envObj | ConvertTo-Json -Depth 4 | Set-Content -Path $EnvPath -Encoding UTF8
-Write-Host "已写入 $EnvPath"
+# PS 5.1 的 Set-Content -Encoding UTF8 会写 BOM，Python json.load 读 BOM 会崩
+# （本仓库已被 BOM 坑过两次）。用 UTF8Encoding(false) 显式写无 BOM UTF-8。
+$json = $envObj | ConvertTo-Json -Depth 4
+[System.IO.File]::WriteAllText($EnvPath, $json, (New-Object System.Text.UTF8Encoding($false)))
+Write-Host "已写入 $EnvPath（无 BOM UTF-8）"
 Write-Host "下一步：按 README 第二层，把 skills/review/SKILL.md 加载进 DSH/WorkBuddy。install\install-skill.ps1 可自动复制。" -ForegroundColor Green
