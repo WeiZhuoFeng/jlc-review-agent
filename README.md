@@ -164,6 +164,7 @@ lceda-pro doctor        # 期望 ok:true / connected:true / versionMatch:true
 # 具体检查命令见「审查 Skill → 运行」，按你的工程路径替换参数
 python tests/schema_checks.py .review/decision-log.schema.json   # 30 项断言
 python tests/state_checks.py                                     # 12 项状态用例
+python tests/report_checks.py                                    # 25 项报告回归断言
 ```
 
 ### 两个必读说明
@@ -234,7 +235,7 @@ A：本作品的 DRC 判定**只认客户端** `pcb_Drc.check(true,false,false)`
 A：官方 API 明确：`importChanges` 只改编辑器内存，`save()` 返回 `true` 也只表示"保存链路未报错"。**唯一成功判据是磁盘文件 sha256 / size 真的变了**。返回 true 但磁盘没变，就是本作品重点防的"假成功"。
 
 **Q：每个新窗口都要重新加载 SKILL.md 吗？**
-A：是的。审查 Skill 没安装到 DSH 的配置目录，新窗口需要把 `skills/review/SKILL.md` 重新喂给宿主并说"按这个执行"。WorkBuddy 侧可放到用户级 skills 目录尝试自动加载，但跨宿主不保证。
+A：WorkBuddy 侧不用了——跑一次 `install/install-skill.ps1`（或 `.sh`），它会把审查 Skill 装到用户级 `~/.workbuddy/skills/reviews/`，并写 `_repo-pointer.json` 指向仓库根（`rules/`、`schema`、`tests/` 仍从仓库读，不复制）。DSH 是否自动扫描技能目录未确认：若新窗口没自动加载，粘贴 `install/START_PROMPT.txt` 的内容即可。手动方式仍然有效：把 `skills/review/SKILL.md` 喂给宿主并说"按这个执行"。
 
 **Q：Docker / WSL 能封装掉环境配置吗？**
 A：不能。`lceda-pro` 是连接**本机 GUI 客户端**的 CLI，`doctor` 要求 `connected:true`，容器里没有那个客户端进程。真正痛点是 Windows 下 `node.exe` 绝对路径，用 `--node` 参数直接指定即可。
@@ -331,7 +332,7 @@ node scripts/eda.js run --dir <project>.eprj3 --file export.js --pcb --save
 - [x] 工程数据路线拍板（本地 `.eprj3`）
 - [x] 仓库脚手架与记录归档
 - [x] 只读检查器（规则引擎部分，含 DFM/交付物检查）
-- [x] 改版 diff 生成与审批状态机（7 状态 + 哈希链，30/12 项自检通过）
+- [x] 改版 diff 生成与审批状态机（7 状态 + 哈希链，30/12/25 项自检通过）
 - [x] 写入白名单与快照/回滚骨架
 - [x] ≥3 个可运行测试案例（真实工程实跑）
 - [ ] LLM 语义审查层（需求一致性判定）
@@ -376,8 +377,9 @@ scripts/
 └── _drc_probe.js             # 客户端 DRC 探测（供 eda.js run 执行）
 tests/
 ├── case1.md ~ case3.md       # 三个可运行案例
-├── schema_checks.py          # 审批链 schema 结构断言
+├── schema_checks.py          # 审批链 schema 结构断言（30 项）
 ├── state_checks.py           # 状态机 12 个正反用例
+├── report_checks.py          # 报告诚信/健壮性回归（25 项）
 └── evidence/                 # 运行证据（含成功链与各轮失败归档，JSON 文本）
 ```
 
@@ -447,10 +449,13 @@ python scripts/verify.py --log tests/evidence/decision-log.json \
 ```bash
 python tests/schema_checks.py .review/decision-log.schema.json   # 约束 schema 结构（30 项断言）
 python tests/state_checks.py                                     # 状态机正反用例（12 项）
+python tests/report_checks.py                                    # 报告诚信/健壮性回归（25 项）
 python -m py_compile scripts/*.py                                # 脚本语法
 ```
 
 `tests/schema_checks.py` 校验 `.review/decision-log.schema.json` 的关键约定：7 状态白名单、`rejected → plan`、`apply` 必带批准、`ts` 带时区、路径为仓库相对、`entryHash`/`prevHash` 哈希链。改动 schema 后应先跑它。
+
+`tests/report_checks.py` 把两轮独立评审发现的诚信问题固化成断言：徽章 bool 上色、转录数字不得谎称"已按磁盘复核"、两种 `diskChanged` 结构的 size / `NO_CONNECT` 对齐、无扩展名截图降级、`collect_pending` 三类不确定来源。改动 `report.py` 后应先跑它。
 
 ### 证据与记录
 

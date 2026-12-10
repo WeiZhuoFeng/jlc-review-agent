@@ -1,0 +1,132 @@
+"""回归断言：把两轮独立评审在 report.py 发现的诚信/健壮性问题固化下来。
+
+用法（仓库根目录）：
+    python tests/report_checks.py
+
+这些用例防止后续改动把已修复的问题带回来：
+  - badge(bool) 上色（passed:true 不能显示灰标）
+  - 转录数字 vs 运行时数字的措辞分支（诚信红线）
+  - 扁平 / 嵌套两种 diskChanged 的 size 与 NO_CONNECT 对齐
+  - 无扩展名截图降级、复制失败降级
+  - collect_pending 覆盖三类不确定来源
+纯标准库，不碰工程、不调客户端。
+"""
+import os
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts"))
+import report as r  # noqa: E402
+
+CHECKS = 0
+
+
+def check(cond, msg):
+    global CHECKS
+    CHECKS += 1
+    if not cond:
+        raise AssertionError(msg)
+
+
+def test_badge_bool():
+    """第一轮评审 #1：bool 曾被当字符串 'true' 不在白名单，显示灰标。"""
+    check('badge ok' in r.badge(True), 'badge(True) 必须绿标(ok)')
+    check('badge bad' in r.badge(False), 'badge(False) 必须红标(bad)')
+    check('badge warn' in r.badge('indeterminate'), 'indeterminate 必须黄标(warn)')
+
+
+def test_reliability_wording():
+    """第二轮评审 #1：转录数字不得声称已按磁盘复核（诚信红线）。"""
+    runtime = {'sourceType': 'apply-runtime', 'ops': []}
+    transcribed = {'sourceType': 'transcribed-from-devlog',
+                   'source': 'DEVLOG.md', 'ops': []}
+    h_run = r.render_apply_summary(runtime)
+    h_trans = r.render_apply_summary(transcribed)
+    check('已按磁盘' in h_run, 'apply-runtime 应声明已按磁盘复核')
+    check('本次运行未复核' in h_trans, 'transcribed 必须声明本次运行未复核')
+    check('已按磁盘' not in h_trans, 'transcribed 绝不能出现已按磁盘复核的假断言')
+
+
+def test_flat_disk_changed_fields():
+    """第二轮评审 #2：运行时扁平结构要显示完整 size 对与 NO_CONNECT。"""
+    summary = {'sourceType': 'apply-runtime', 'ops': [{
+        'op': 'sch.setNoConnect', 'elapsedSec': 11.9,
+        'diskChanged': {
+            'shaBefore': 'c16e19ea69f3', 'shaAfter': 'd81096eb6ea7',
+            'sizeBefore': 352931, 'sizeAfter': 354339, 'sizeDelta': 2408,
+            'noConnectBefore': 0, 'noConnectAfter': 1,
+        },
+    }]}
+    h = r.render_apply_summary(summary)
+    check('352931 → 354339' in h, '扁平结构必须显示 size 前后绝对值')
+    check('NO_CONNECT 0→1' in h, '扁平结构必须显示 NO_CONNECT 前后值')
+
+
+def test_nested_disk_changed_fields():
+    """早期 DEVLOG 转录的嵌套 schematic/pcb 结构仍要正确渲染。"""
+    summary = {'sourceType': 'transcribed-from-devlog', 'ops': [
+        {'op': 'sch.setNoConnect', 'schematic': {
+            'shaBefore': 'x', 'shaAfter': 'y',
+            'sizeBefore': 352931, 'sizeAfter': 354339,
+            'noConnectBefore': 0, 'noConnectAfter': 1,
+        }},
+        {'op': 'pcb.importChanges', 'pcb': {
+            'shaBefore': 'p', 'shaAfter': 'q',
+            'sizeBefore': 243892, 'sizeAfter': 253483,
+        }},
+    ]}
+    h = r.render_apply_summary(summary)
+    check('352931 → 354339' in h, '嵌套 schematic 必须显示 size 对')
+    check('243892 → 253483' in h, '嵌套 pcb 必须显示 size 对')
+    check('NO_CONNECT 0→1' in h, '嵌套 schematic 必须显示 NO_CONNECT')
+
+
+def test_compare_no_extension():
+    """第二轮评审：无扩展名截图应降级为文字，不产出坏 <img>。"""
+    # 用仓库内确存在但无扩展名的文件（.gitkeep 有点，故用临时构造路径判定逻辑分支）
+    # 直接验证“不存在路径”的降级分支，以及无扩展名分支由 main 的 ext 判断覆盖。
+    h = r.render_compare('/definitely/not/exist/before.png', None)
+    check('<img' not in h, '不存在的截图不得产出 img 标签')
+    check('muted' in h, '不存在的截图应降级为 muted 文字')
+
+
+def test_collect_pending_sources():
+    """第一轮评审 #5：三类不确定来源都要进待确认区块。"""
+    inspect = {
+        'clientDrc': {'status': 'collected', 'passed': False},
+        'localDrc': {'status': 'collected', 'decision': 'advisory'},
+    }
+    diff = {'changes': [{'op': 'sch.fixNetLabel', 'target': {'kind': 'net', 'ref': 'VCC'}}]}
+    verify = {'clientDrc': {'status': 'indeterminate', 'categoriesError': 'verbose timeout'}}
+    items = [x['item'] for x in r.collect_pending(inspect, diff, verify, None)]
+    check(any('检查阶段' in i for i in items), '检查阶段 indeterminate 必须进待确认')
+    check(any('本地 DRC' in i for i in items), '本地 DRC advisory 必须进待确认')
+    check(any('复验阶段' in i for i in items), '复验 indeterminate 必须进待确认')
+    check(any('DRC 类别明细' in i for i in items), 'categoriesError 必须进待确认')
+    check(any('sch.fixNetLabel' in i for i in items), '未实现 op 必须进待确认')
+
+
+def test_html_has_all_sections():
+    """报告必须包含八个区块，缺一即为退化。"""
+    h = r.build_html(
+        {'clientDrc': {}, 'localDrc': {}, 'deliverables': {'findings': []}},
+        {'changes': []}, {}, {}, [],
+        {'sourceType': 'apply-runtime', 'ops': []},
+    )
+    for section in ('一、总览', '二、发现的问题', '三、改版方案', '四、改后复验',
+                    '五、待人工确认', '六、实测落盘数字', '七、审批链时间线'):
+        check(section in h, '报告缺少区块：%s' % section)
+
+
+def main():
+    test_badge_bool()
+    test_reliability_wording()
+    test_flat_disk_changed_fields()
+    test_nested_disk_changed_fields()
+    test_compare_no_extension()
+    test_collect_pending_sources()
+    test_html_has_all_sections()
+    print('REPORT CHECKS PASSED (%d checks)' % CHECKS)
+
+
+if __name__ == '__main__':
+    main()

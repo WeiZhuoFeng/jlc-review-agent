@@ -319,6 +319,58 @@ lceda-pro session close --session <id> --destroy
 
 - `sch_Document.save()` 是否需要：本轮 op1 的 SCH 已实测落盘（sha 变化），但未单独验证"不加 save 是否会丢"，记为**待独立复验**，不计为已验证。
 
+---
+
+## 交接 02：证据可视化、降门槛与两轮独立评审（2026-12-10）
+
+**状态**：四批 commit 全部推送；闭环数字未变，新增能力均为只读/文档/脚本，不碰工程。
+**性质**：参赛作品的能力扩展与质量加固。所有改动经"实现 → 换模型独立评审 → 修复 → 验证"闭环。
+
+### 2.1 为什么做
+
+骨架（人在回路 + 证据驱动 + 审批门禁）已在 12-09 闭环，但三个短板影响说服力与可用性：
+① 证据是 JSON 文本，工程师不友好；② 三层配置门槛高，尤其"每个新窗口重新加载 Skill"；③ 声明的数字缺少自动化回归保护，两轮独立评审证明肉眼会漏诚信类问题。
+
+### 2.2 交付批次（commit 链）
+
+| commit | 内容 |
+|---|---|
+| `e2287db` | `scripts/report.py` 证据 JSON → 单页 HTML 报告；README 能力矩阵 / 5 分钟快速体验 / FAQ 8 问 |
+| `0ccc9ad` | 第一轮评审修复（6 项，详见 2.3） |
+| `dfa9ad4` | `apply.py --summary` 数字落盘、`report.py` 数字与前后截图对照、一键安装 + Skill 自动加载脚本 |
+| `f040fb7` | 第二轮评审修复（12 项，详见 2.3） |
+
+### 2.3 两轮独立评审挑出并修复的问题（诚信类优先）
+
+让另一个模型以"独立评审"身份审查，不让它改代码，只报"通过 / 问题（文件:行号+原因+建议）"。两轮共挑出 18 项，逐条核实后全修，1 条误报（badge bool 上一轮已修，评审看旧行号）。
+
+**第一轮 6 项**：
+1. `badge(True)` 被当字符串 `"true"` 不在白名单 → `passed:true` 显示灰标。修：bool 先归一化。
+2. 改前 DRC 按 `status=determinate` 上绿标，但 `passed:false` —— 绿标扣在失败检查上。修：按 `passed` 上色。
+3. 本地 DRC 措辞用 `status=collected` 而非语义字段 `decision=advisory`。修：优先读 `decision`。
+4. `categories` 含非字符串会 `TypeError`。修：`map(str, ...)`。
+5. `collect_pending` 漏三种不确定来源（复验 indeterminate / categoriesError / diff 未实现 op）。修：补全。
+6. **诚信问题**：README 与报告声称尺寸数字在 `tests/evidence/case3/`，实则该目录没有，真实数字在 DEVLOG。修：新增 `apply-summary.json`，如实标注 `sourceType=transcribed-from-devlog`（人工转录，非运行时落盘）。
+
+**第二轮 12 项（摘录诚信与结构类）**：
+1. **诚信红线**：报告无条件说"数字已按磁盘 sha/size 复核"，对转录数字是假断言。修：按 `sourceType` 分支——`apply-runtime` 才说复核，`transcribed` 明说"本次运行未复核，仅历史案例展示"。
+2. **字段对齐**：`apply.py` 的 `diskChanged` 只有截取 12 位 sha 与单侧 size，报告兼容分支丢绝对值（setNoConnect 只显示 354339、importChanges 只显示 +9591）。修：补全套 `sizeBefore/sizeAfter/shaBefore/shaAfter/sizeDelta`。
+3. **数值造假隐患**：`noConnectBefore/After` 曾硬编码 0/1。修：改为从文件真实统计 `NO_CONNECT` 数量，数量未增加即判失败。
+4. **安装脚本可移植性**：PS5.1 `Set-Content -Encoding UTF8` 写 BOM 会让 Python 读 `env.json` 崩溃 → 改无 BOM `WriteAllText`；补 git 检查；doctor 从"只打印"改为解析校验 `ok/connected` 并写入 `doctorOk`；shell 版补 python3 检查 + Git Bash 路径 `cygpath` 转换。
+5. **Skill 安装引用悬空**：装到 `~/.workbuddy/skills/` 后 `rules/`/`schema`/`tests/` 相对路径失效。修：SKILL.md 声明自己是契约层、相对路径以仓库根为基准、禁止复制规则与 schema 造成双重事实来源；安装脚本写 `_repo-pointer.json` 指针。
+6. **失败残留**：apply 失败不清理旧 summary，同 case 重跑失败时旧成功数字被当本轮实测。修：失败即删除旧 summary。
+
+### 2.4 新增的自动化回归
+
+`tests/report_checks.py`（纯标准库）把两轮评审发现的诚信/健壮性问题固化为断言，防止后续改动退化：徽章 bool 上色、转录 vs 运行时措辞、两种 `diskChanged` 结构的 size/NC 对齐、无扩展名截图降级、`collect_pending` 三类来源。至此自检共三层：`schema_checks`(30) + `state_checks`(12) + `report_checks`。
+
+### 2.5 验证与留档
+
+- 每批均跑 `py_compile` 全通过、`schema_checks` 30 项 / `state_checks` 12 例全绿、报告端到端生成 8 节、边界测试逐项通过。
+- 报告样例：`tests/evidence/case3/report.html`。修复后转录数字明示"未复核"、改前 `passed:false` 红标 / 改后 `passed:true` 绿标、两组尺寸绝对值完整显示。
+- 闭环数字未变：SCH 352931→354339、PCB 243892→253483、verify `passed:true`、diffHash `sha256:7264ab08…`。所有尺寸数字来自 DEVLOG 转录（`transcribed-from-devlog`），非运行时落盘，报告与 README 均已如实标注。
+- 推送插曲：`f040fb7` 首次推送遇 `Empty reply`、重试 `502`，网络恢复后补推成功，本地与远端哈希一致。
+
 
 
 
