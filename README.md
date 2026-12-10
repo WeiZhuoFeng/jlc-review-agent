@@ -434,7 +434,7 @@ python -m py_compile scripts/*.py                                # 脚本语法
 
 ### 证据与记录
 
-- 运行时证据落 `tests/evidence/<case>/`：`inspect.json`、`diff.json`、`decision-log.json`、`client-drc.raw.json`、`verify.json`
+- 运行时证据落 `tests/evidence/<case>/`：`inspect.json`、`diff.json`、`decision-log.json`、`client-drc.raw.json`、`verify.json`、`apply-summary.json`（后者为 DEVLOG 转录，非运行时落盘）
 - `decision-log.json` 的 `entries[]` **只追加**：`seq` 连续 + `entryHash`/`prevHash` 哈希链，由 `scripts/state.py` 校验
 - `apply` 前必做工程快照，失败回滚
 
@@ -477,7 +477,10 @@ python scripts/report.py \
 
 根因经官方文档原文核验：`pcb_Document.importChanges` 只改**内存文档模型**，必须显式
 `pcb_Document.save()` 才落盘；而 `save()` 返回 `true` 也**不等于**磁盘已更新——所以成功判据
-是磁盘 sha/size 实际变化。完整证据见 [tests/evidence/case3](tests/evidence/case3)。
+是磁盘 sha/size 实际变化。完整证据见 [tests/evidence/case3](tests/evidence/case3)；
+其中尺寸/sha 的前后对照在 [apply-summary.json](tests/evidence/case3/apply-summary.json)，
+该文件**从 DEVLOG 人工转录**（当轮 apply 输出只打到 stdout、未持久化），已如实标注来源，
+新增 op 时应改为由 `apply.py` 直接落盘同结构文件。
 
 > 尚未验证：`sch_Document.save()` 是否需要（本轮 SCH 已实测落盘，属待独立复验的备忘，**不计为已验证**）。
 

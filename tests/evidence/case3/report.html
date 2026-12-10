@@ -47,13 +47,13 @@ footer { margin-top: 32px; padding-top: 12px; border-top: 1px solid #d8dee4;
 </head>
 <body>
 <h1>硬件设计审查报告</h1>
-<div class="meta">工程：D:/soft/workbody/spaces/2026_12_08_20-23-28/jlc-practice_tmpcases/case3.eprj3 &nbsp;·&nbsp; 生成时间：2026-12-10T18:43:07+08:00</div>
+<div class="meta">工程：D:/soft/workbody/spaces/2026_12_08_20-23-28/jlc-practice_tmpcases/case3.eprj3 &nbsp;·&nbsp; 生成时间：2026-12-10T18:58:15+08:00</div>
 <h2>一、总览</h2>
 <table>
 <tr><th>阶段</th><th>状态</th><th>说明</th></tr>
 <tr><td>检查 inspect</td><td><span class="badge bad">fail</span></td><td>—</td></tr>
-<tr><td>客户端 DRC（改前）</td><td><span class="badge ok">determinate</span></td><td>Netlist Error (1)</td></tr>
-<tr><td>复验 verify（改后）</td><td><span class="badge muted">passed:true</span></td><td>lceda-pro-cli</td></tr>
+<tr><td>客户端 DRC（改前）</td><td><span class="badge bad">passed:false</span></td><td>Netlist Error (1)</td></tr>
+<tr><td>复验 verify（改后）</td><td><span class="badge ok">passed:true</span></td><td>lceda-pro-cli</td></tr>
 <tr><td>方案哈希 diffHash</td><td colspan="2"><code>sha256:7264ab08a17f56963f4168e4812a39b98f1ab5f5eb944e053a9569385089e7f4</code></td></tr>
 </table>
 <h2>二、发现的问题</h2>
@@ -66,12 +66,12 @@ footer { margin-top: 32px; padding-top: 12px; border-top: 1px solid #d8dee4;
 <tr><td>2</td><td><code>pcb.importChanges</code></td><td>project: case3</td><td>把原理图变更同步到 PCB，消除 Import Changes 网表不一致</td></tr>
 </table>
 <h2>四、改后复验</h2>
-<div class="note">改后 客户端 DRC 判定：<span class="badge muted">True</span>。渠道：lceda-pro-cli。</div>
-<p class="meta">成功判据：客户端 DRC 布尔值 + 目标文件 sha256 / size 实际变化；API 返回 true 不算落盘。具体数字见 <code>tests/evidence/</code> 原始证据。</p>
+<div class="note">改后 客户端 DRC 判定：<span class="badge ok">passed:true</span>。渠道：lceda-pro-cli。</div>
+<p class="meta">成功判据：客户端 DRC 布尔值 + 目标文件 sha256 / size 实际变化；API 返回 true 不算落盘。落盘前后对照见 <code>tests/evidence/&lt;case&gt;/apply-summary.json</code>（若存在），README 与 DEVLOG 同步记录；报告本身不重算这些数字。</p>
 <h2>五、待人工确认</h2>
 <div class="note">这些项<strong>不是失败</strong>，而是缺少判定所需的数据或通道。按本项目约定，缺数据时如实报 "indeterminate" 而不是猜测。</div>
 <table><tr><th>待确认项</th><th>为什么无法判定</th><th>怎么补数据</th></tr>
-<tr><td>本地 DRC 数字</td><td>本地 AABB 近似结果标记为 collected，按规则不参与判定</td><td>仅作线索使用；最终判定以客户端 pcb_Drc.check(true,false,false) 的布尔值为准。</td></tr>
+<tr><td>本地 DRC 数字</td><td>本地 AABB 近似结果的判定口径是 advisory，按规则不参与判定</td><td>仅作线索使用；最终判定以客户端 pcb_Drc.check(true,false,false) 的布尔值为准。</td></tr>
 <tr><td>供应链可贴片性</td><td>snapshot.status=not-collected、parts 为空，没有真实料号，任何结论都是猜测</td><td>按 rules/supply-chain.json 的 collectionProtocol 采集真实 C 号与库存，写入 snapshot 并注明渠道与时间后重跑。</td></tr>
 <tr><td>叠层 / 阻抗</td><td>属半确定判定：工程未声明叠层参数时不可与默认目标比较</td><td>在工程中声明叠层数、板材、厚度与阻抗目标，再按 rules/stackup.json 对照。</td></tr>
 </table>

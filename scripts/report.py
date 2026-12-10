@@ -88,10 +88,14 @@ def load_json(path: str | None):
 
 
 def badge(status, label=None) -> str:
+    # 布尔值必须先归一化：str(True).lower() == "true" 不在任何白名单，
+    # 会把 passed:true 渲染成灰标（独立评审发现的诚信问题）。
+    if isinstance(status, bool):
+        status = "passed" if status else "failed"
     text = label if label is not None else (status if status is not None else "未提供")
     key = str(status).lower() if status is not None else ""
-    cls = "ok" if key in ("pass", "passed", "determinate", "collected", "checked") else \
-          "bad" if key in ("fail", "failed", "aborted", "rejected", "blocked") else \
+    cls = "ok" if key in ("pass", "passed", "true", "determinate", "collected", "checked") else \
+          "bad" if key in ("fail", "failed", "false", "aborted", "rejected", "blocked") else \
           "warn" if key in ("indeterminate", "not-collected", "semi-deterministic") else \
           "muted"
     return '<span class="badge %s">%s</span>' % (cls, esc(text))
@@ -132,14 +136,14 @@ def render_changes(changes) -> str:
     return "\n".join(out)
 
 
-def collect_pending(inspect, rules_dir) -> list:
+def collect_pending(inspect, diff, verify, rules_dir) -> list:
     """汇总所有 indeterminate / 缺数据的项，附补数据指引。"""
     pending = []
 
     cd = (inspect or {}).get("clientDrc") or {}
     if cd.get("status") != "determinate":
         pending.append({
-            "item": "客户端 DRC 判定",
+            "item": "客户端 DRC 判定（检查阶段）",
             "why": "状态为 %s，无法给出确定结论" % (cd.get("status") or "未提供"),
             "fix": "确认 lceda-pro 已安装且客户端已登录；运行 lceda-pro doctor，"
                    "三项（ok / connected / versionMatch）全绿后重跑 inspect。",
@@ -149,9 +153,35 @@ def collect_pending(inspect, rules_dir) -> list:
     if local_drc.get("status") in ("collected", "determinate"):
         pending.append({
             "item": "本地 DRC 数字",
-            "why": "本地 AABB 近似结果标记为 %s，按规则不参与判定" % local_drc.get("status"),
+            "why": "本地 AABB 近似结果的判定口径是 %s，按规则不参与判定"
+                   % (local_drc.get("decision") or local_drc.get("status") or "未提供"),
             "fix": "仅作线索使用；最终判定以客户端 pcb_Drc.check(true,false,false) 的布尔值为准。",
         })
+
+    vd = ((verify or {}).get("clientDrc") or {})
+    if vd.get("status") == "indeterminate":
+        pending.append({
+            "item": "客户端 DRC 判定（复验阶段）",
+            "why": "复验 clientDrc.status=indeterminate，改后是否通过没有确定结论",
+            "fix": "复跑 verify，确认 doctor 三项全绿且会话可达；不得把未提供判成通过。",
+        })
+    if vd.get("categoriesError"):
+        pending.append({
+            "item": "DRC 类别明细",
+            "why": "类别采集失败：%s（4.1.128 上 verbose check 可能挂死），本次拿不到类别名"
+                   % vd.get("categoriesError"),
+            "fix": "类别名单独会话、60s 预算采集；拿不到写 null，不参与 passed 判定。"
+                   "判定只认 check(true,false,false) 的布尔值。",
+        })
+
+    for ch in (diff or {}).get("changes") or []:
+        op = ch.get("op") or ""
+        if op and op not in ("sch.setNoConnect", "pcb.importChanges", "deliverable.rename"):
+            pending.append({
+                "item": "未实现的改版操作：%s" % op,
+                "why": "该 op 在执行器里是占位，走到会抛未实现并回滚、记 aborted",
+                "fix": "按能力矩阵改用已实装 op，或先在真实 EDA 会话完成 API 实测后再启用。",
+            })
 
     if rules_dir:
         supply = load_json(os.path.join(rules_dir, "supply-chain.json")) or {}
@@ -245,8 +275,12 @@ def build_html(inspect, diff, verify, log, pending, sources) -> str:
             badge((inspect or {}).get("status"), (inspect or {}).get("status") or "未提供"),
             esc((inspect or {}).get("precheckFailed") or "—")),
         "<tr><td>客户端 DRC（改前）</td><td>%s</td><td>%s</td></tr>" % (
-            badge(cd.get("status"), cd.get("status") or "未提供"),
-            esc(", ".join(cd.get("categories") or []) or cd.get("channel") or "—")),
+            # 按 passed 上色而非 status：determinate 是"判定有效"，不是"通过"，
+            # 绿标必须扣在 passed:true 上，否则一次失败检查会被误读为通过。
+            badge(cd.get("passed"), "passed:%s" % ("true" if cd.get("passed") is True
+                  else ("false" if cd.get("passed") is False else "未提供"))),
+            esc(", ".join(map(str, cd.get("categories") or []))
+                or cd.get("channel") or "—")),
         "<tr><td>复验 verify（改后）</td><td>%s</td><td>%s</td></tr>" % (
             badge(vd.get("passed"), "passed:true" if vd.get("passed") is True else
                   ("passed:false" if vd.get("passed") is False else "未提供")),
@@ -270,9 +304,12 @@ def build_html(inspect, diff, verify, log, pending, sources) -> str:
         '<div class="%s">%s 客户端 DRC 判定：%s。渠道：%s。</div>' % (
             "note" if vd.get("passed") is True else "warnbox",
             "改后" if vd.get("passed") is True else "复验",
-            badge(vd.get("passed")), esc((verify or {}).get("channel") or "未提供")),
+            badge(vd.get("passed"), "passed:%s" % ("true" if vd.get("passed") is True
+                  else ("false" if vd.get("passed") is False else "未提供"))),
+            esc((verify or {}).get("channel") or "未提供")),
         '<p class="meta">成功判据：客户端 DRC 布尔值 + 目标文件 sha256 / size 实际变化；'
-        'API 返回 true 不算落盘。具体数字见 <code>tests/evidence/</code> 原始证据。</p>',
+        'API 返回 true 不算落盘。落盘前后对照见 <code>tests/evidence/&lt;case&gt;/apply-summary.json</code>'
+        '（若存在），README 与 DEVLOG 同步记录；报告本身不重算这些数字。</p>',
     ]
 
     pending_section = ["<h2>五、待人工确认</h2>", render_pending(pending)]
@@ -307,7 +344,7 @@ def main() -> int:
     verify = load_json(args.verify)
     log = load_json(args.log)
 
-    pending = collect_pending(inspect, args.rules_dir)
+    pending = collect_pending(inspect, diff, verify, args.rules_dir)
     sources = [p for p in (args.inspect, args.diff, args.verify, args.log) if p]
 
     out_dir = os.path.dirname(os.path.abspath(args.out))

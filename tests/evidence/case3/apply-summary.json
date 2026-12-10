@@ -1,0 +1,52 @@
+{
+  "stage": "apply-summary",
+  "source": "DEVLOG.md 第五轮全链实测（第 295-302 行）",
+  "sourceType": "transcribed-from-devlog",
+  "note": "本文件是人工转录，非 apply.py 运行时直接落盘；原始执行输出只打到 stdout，未持久化。转录依据是 DEVLOG 只追加记录 + README 已公开数字，两者一致。新增 op 时应让 apply.py 直接产出同结构文件，避免转录。",
+  "case": "case3",
+  "project": "jlc-practice_tmpcases/case3.eprj3",
+  "result": {
+    "exit": 0,
+    "opCount": 2,
+    "elapsedSec": 30
+  },
+  "ops": [
+    {
+      "op": "sch.setNoConnect",
+      "target": "U1.6",
+      "elapsedSec": 11.9,
+      "schematic": {
+        "sizeBefore": 352931,
+        "sizeAfter": 354339,
+        "shaBefore": "c16e19ea69f3",
+        "shaAfter": "d81096eb6ea7",
+        "noConnectBefore": 0,
+        "noConnectAfter": 1
+      }
+    },
+    {
+      "op": "pcb.importChanges",
+      "target": "case3",
+      "elapsedSec": 18.4,
+      "pcb": {
+        "sizeBefore": 243892,
+        "sizeAfter": 253483,
+        "sizeDelta": 9591,
+        "shaBefore": "d096c5e79bb4",
+        "shaAfter": "bd14d3b537af"
+      }
+    }
+  ],
+  "verify": {
+    "elapsedSec": 16,
+    "status": "determinate",
+    "passed": true,
+    "channel": "lceda-pro-cli",
+    "reopenedDrcStillPassed": true
+  },
+  "approval": {
+    "chainEntries": 5,
+    "approvedBy": "human:weizhuo",
+    "diffHashConsistent": true
+  }
+}
