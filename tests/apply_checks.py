@@ -41,8 +41,8 @@ def raises(fn, needle, msg):
 def test_handler_wired():
     check(a.ALLOWED_OPS.get('sch.replacePart') is a._op_replace_part,
           'sch.replacePart 必须指向真实 handler')
-    check(a.ALLOWED_OPS['sch.replacePart'] is not a._not_implemented('sch.replacePart'),
-          'sch.replacePart 不能仍是 _not_implemented 的返回值')
+    check(a.ALLOWED_OPS['sch.replacePart'].__name__ == '_op_replace_part',
+          'sch.replacePart handler 名必须是 _op_replace_part（原 is not 恒真断言无效）')
 
 
 def test_require_library_uuid():

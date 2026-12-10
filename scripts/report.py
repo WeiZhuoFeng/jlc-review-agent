@@ -161,23 +161,27 @@ _EXEC_LABEL = {
     "advisory": ('badge warn', "仅建议（不写工程）"),
     "manual-only": ('badge warn', "需手动操作（当前不可自动执行）"),
 }
-# 旧 diff 没有 execution 字段时按 op 名保守推断，宁可标成需手动，也不谎称可自动。
-_AUTO_OPS_FALLBACK = {
-    "sch.setNoConnect", "sch.replacePart", "pcb.importChanges", "deliverable.rename",
+# 按 op 名的权威执行能力表。渲染时**以 op 为准**，不盲信 diff 里的 execution 字段：
+# diff.json 是明文，手工/LLM 改写可把 pcb.silkAvoid 标成 auto 展示给审批人，
+# 虽然 apply 仍会拒（不会造成实际写入），但会误导审批（第二轮评审 P2）。
+# 此表与 plan.EXECUTION 同源，刻意独立定义以解耦 report 对 plan 的依赖。
+_AUTHORITATIVE_MODE = {
+    "sch.setNoConnect": "auto",
+    "sch.replacePart": "auto",
+    "pcb.importChanges": "auto",
+    "deliverable.rename": "auto",
+    "sch.addDecap": "advisory",
+    "sch.fixNetLabel": "manual-only",
+    "pcb.silkAvoid": "manual-only",
+    "pcb.edgeFit": "manual-only",
+    "pcb.keepout": "manual-only",
 }
-_ADVISORY_OPS_FALLBACK = {"sch.addDecap"}
 
 
 def _execution_of(ch: dict) -> str:
-    mode = ch.get("execution")
-    if mode in _EXEC_LABEL:
-        return mode
-    op = ch.get("op")
-    if op in _AUTO_OPS_FALLBACK:
-        return "auto"
-    if op in _ADVISORY_OPS_FALLBACK:
-        return "advisory"
-    return "manual-only"
+    # 优先按 op 名复算权威能力；未知 op 保守降级 manual-only。
+    # diff 里的 execution 字段仅作审计留痕，不参与渲染判定（防伪造）。
+    return _AUTHORITATIVE_MODE.get(ch.get("op"), "manual-only")
 
 
 def render_changes(changes) -> str:

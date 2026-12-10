@@ -13,6 +13,7 @@
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
@@ -55,6 +56,14 @@ def main():
     case5 = next((p for p in candidates if os.path.isdir(p)), None)
     if case5 is None:
         raise SystemExit('FAIL: 找不到丝印测试 fixture（已试：%s）' % ', '.join(candidates))
+    # 锁住 fixture 内容：README 宣称"与历史 case5 的 PCB sha 相同"，把该宣称变成
+    # 可复核的回归断言（评审 P2），同时防 fixture 被静默替换导致真阳性用例失效。
+    pcb_fixture = os.path.join(case5, 'pcb', 'PCB1.epcb2')
+    if os.path.isfile(pcb_fixture):
+        actual = hashlib.sha256(open(pcb_fixture, 'rb').read()).hexdigest()
+        check('fixture PCB sha256=d096c5e7…',
+              actual == 'd096c5e79bb446792814dea81d02e8b6a577f233899c2b32ac17daa6c30afaa3',
+              'fixture PCB sha 漂移：%s' % actual)
     rules = os.path.join(ROOT, 'rules', 'dfm.json')
 
     print('== 1. 真实工程判定 ==')

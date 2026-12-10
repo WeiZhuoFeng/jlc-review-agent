@@ -96,9 +96,10 @@ def main():
         data = json.load(open(log, encoding='utf-8'))
         apply_entry = [e for e in data['entries'] if e['state'] == 'apply'][-1]
         env = apply_entry.get('environment') or {}
-        for key in ('tty', 'hostname', 'pid', 'python', 'tsMonotonic'):
+        for key in ('tty', 'hostname', 'pid', 'python', 'tsSkewSec'):
             assert key in env, 'apply.environment 缺字段 %s' % key
-        assert env['tsMonotonic'] is True, '正常追加应 tsMonotonic=true'
+        assert isinstance(env['tsSkewSec'], (int, float)) and env['tsSkewSec'] >= 0, \
+            '正常追加应 tsSkewSec>=0（真实偏移，非恒 true 标志）：%r' % env.get('tsSkewSec')
         # 篡改 environment 必须破坏 entryHash → check 失败
         tampered_env = os.path.join(tmp, 'tampered-env-log.json')
         d2 = json.load(open(log, encoding='utf-8'))
@@ -179,8 +180,20 @@ def main():
                                '2026-12-10T23:00:00+08:00') is False, '回拨拒绝'
         # 跨时区：08:00 的 01:00 = UTC 的 17:00(前一日)，后者更大 → 单调
         assert st.ts_monotonic([{'ts': '2026-12-11T01:00:00+08:00'}],
-                               '2026-12-10T18:00:00Z') is True, '跨时区比较用 datetime'
-        PASS += 4
+                               '2026-12-10T18:00:00Z') is True, '跨时区前进用 datetime'
+        # 关键补测：跨时区**回拨**必须 False。若实现用字符串字典序或解析失败恒 True，
+        # 这条会挂——防止"测了跨时区却测不出到底用没用 datetime"（评审 P2）。
+        assert st.ts_monotonic([{'ts': '2026-12-11T00:00:00Z'}],
+                               '2026-12-11T01:00:00+08:00') is False, \
+            '跨时区回拨必须拒绝（01:00+08:00 = 前一日17:00Z < 当日00:00Z）'
+        # tsSkewSec 反映真实偏移：prev 01:00+08 = 17:00Z，cur 18:00Z → 前进 3600 秒
+        skew = st.ts_skew_seconds([{'ts': '2026-12-11T01:00:00+08:00'}],
+                                  '2026-12-10T18:00:00Z')
+        assert skew == 3600.0, 'tsSkewSec 跨时区应为 3600 秒，实际 %r' % skew
+        # 解析失败返回 None（不误伤旧日志）
+        assert st.ts_skew_seconds([{'ts': 'not-a-time'}], '2026-12-11T00:00:00Z') is None, \
+            '异常 ts 应返回 None'
+        PASS += 7
 
         print('STATE CHECKS PASSED (%d cases)' % PASS)
     finally:

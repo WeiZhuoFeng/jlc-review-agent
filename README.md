@@ -159,23 +159,28 @@ lceda-pro doctor
 
 ### 路径 B：独立 CLI（不依赖宿主自动加载，推荐给评审/CI）
 
-仓库根的 `jlc-review.py` 把核心链路封装成 `check / plan / approve / apply / verify / log`
-六个子命令，**不需要 DSH/WorkBuddy 自动加载 Skill**。它只做参数转发，实际判定仍由
+仓库根的 `jlc-review.py` 把核心链路封装成 `init / check / inspect / plan / approve / apply / verify / log`
+八个有序子命令，**不需要 DSH/WorkBuddy 自动加载 Skill**。它只做参数转发，实际判定仍由
 `scripts/` 下已通过回归的脚本完成；人工审批门禁由 `state.py` 强制，
-CLI 额外要求 `approve` 用 `human:` 主体，**没有任何 `--yes/--force` 后门**。
+CLI 额外要求 `approve` 用 `human:` 主体（仅格式约束，无身份认证），**没有任何跳过审批的后门**。
 
 ```bash
 python jlc-review.py --help                                  # 看全部子命令
-python jlc-review.py check  --project <工程>.eprj3 --out <证据目录> --client "$(command -v lceda-pro)"
-python jlc-review.py plan   --inspect <证据目录>/inspect.json --out <证据目录> --log <log.json> --actor agent:me --proposal <提案.json>
+python jlc-review.py init    --log <log.json> --project-path <仓库相对路径>.eprj3 --name <工程名>
+python jlc-review.py check   --project <工程>.eprj3 --out <证据目录> --client "$(command -v lceda-pro)"
+python jlc-review.py inspect --log <log.json> --actor agent:me --target-kind project --target-ref <工程名>
+python jlc-review.py plan    --inspect <证据目录>/inspect.json --out <证据目录> --log <log.json> --actor agent:me --proposal <提案.json>
 python jlc-review.py approve --log <log.json> --diff-hash <计划输出的diffHash> \
-    --actor human:你的名字 --approval-source human-cli --target-kind project --target-ref <工程名>   # 人工批准，agent 不得自批
-python jlc-review.py apply  --log <log.json> --diff <证据目录>/diff.json --project <工程> --snapshot <快照目录> --actor agent:me
-python jlc-review.py verify --log <log.json> --project <工程> --out <证据目录> --actor agent:me
-python jlc-review.py log    --log <log.json>                 # 只校验审批链，无需客户端
+    --actor human:你的名字 --approval-source human-cli --target-kind project --target-ref <工程名>
+python jlc-review.py apply   --log <log.json> --diff <证据目录>/diff.json --project <工程> --snapshot <快照目录> --actor agent:me
+python jlc-review.py verify  --log <log.json> --project <工程> --out <证据目录> --actor agent:me
+python jlc-review.py log     --log <log.json>                 # 只校验审批链，无需客户端
 ```
 
+顺序不能乱：`init`→`inspect` 建审批链起点，`check` 产出 `inspect.json`，`plan` 要读到已落盘的 inspect 状态才生成方案。若跳过 `init`/`inspect`，`plan` 会因日志不存在或末状态不对而拒绝（exit 1）。
 > 外部审批锚定：`approve` 的 `--approval-source` 支持 `external-ticket`，配合下方「外部审批锚定」做法把哈希锚到 issue/commit；`check/plan/log` 不需要客户端，可任意环境运行。
+
+**关于 `human:` 的边界**：`approve` 只校验 `--actor` 带 `human:` 前缀（格式约束），CLI 没有身份认证——能执行命令的人都能写 `human:任意名`。本门禁防的是"漏批 / 跳批"，**不防**有权访问文件系统者伪造批准；抗抵赖需配合下方外部锚定。
 
 ### 路径 C：评审复现（原始命令）
 
@@ -185,12 +190,12 @@ lceda-pro open --path <你的工程>.eprj3
 lceda-pro doctor        # 期望 ok:true / connected:true / versionMatch:true
 # 具体检查命令见「审查 Skill → 运行」，按你的工程路径替换参数
 python tests/schema_checks.py .review/decision-log.schema.json   # 30 项断言
-python tests/state_checks.py                                     # 25 项状态/门禁/环境上下文/时间戳用例
+python tests/state_checks.py                                     # 28 项状态/门禁/环境上下文/时间戳用例
 python tests/report_checks.py                                    # 51 项报告回归断言
 python tests/apply_checks.py                                     # 23 项 apply 回归
-python tests/silk_checks.py                                      # 25 项 DFM-SLK 回归（无需客户端）
-python tests/cli_checks.py                                       # 44 项独立 CLI 路由/防后门回归
-python tests/plan_checks.py                                      # 20 项执行能力标注/报告分区回归
+python tests/silk_checks.py                                      # 26 项 DFM-SLK 回归（无需客户端）
+python tests/cli_checks.py                                       # 82 项独立 CLI（路由/防后门/help/端到端）
+python tests/plan_checks.py                                      # 24 项执行能力标注/报告分区/防伪造回归
 ```
 
 #### CI 覆盖范围（自动）与需本地客户端的环境（手动）
@@ -200,7 +205,7 @@ python tests/plan_checks.py                                      # 20 项执行�
 | 结构/状态机/apply/报告/丝印/CLI/方案标注 | 上面 7 套 `tests/*_checks.py` | ❌ 不需要（纯标准库 + 本地文件） | **CI 强制**：push/PR 到 `main` 时由 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) 自动跑；本地也可手动跑 |
 | 真实 EDA 落盘（setNoConnect/importChanges/replacePart） | `tests/case1.md` ~ `case4.md` | ✅ 需要 `lceda-pro` + 官方 bridge | **手动**：客户端环境不具备，CI 不跑；实测数字见各 case 文档与 `tests/evidence/` |
 
-丝印回归用已入库的 `examples/li-ion-555-breathing.eprj3`（与历史 `case5` 的 PCB sha 相同）作 fixture，CI checkout 后能真跑 25 项，不会静默跳过造成假绿。
+丝印回归用已入库的 `examples/li-ion-555-breathing.eprj3` 作 fixture（其 PCB 的 sha256 已作为断言写进 `silk_checks.py`，与历史 `case5` 为同一份），CI checkout 后能真跑 26 项，不会静默跳过造成假绿。
 
 ### 两个必读说明
 
@@ -330,32 +335,37 @@ A：不能。`lceda-pro` 是连接**本机 GUI 客户端**的 CLI，`doctor` 要
 A：不用。示例工程只是给你试手和评审复现用的；检查你自己的板只需把路径换成你的 `.eprj3`。
 
 **Q：哈希链能"防篡改"吗？批准人写 `human:xxx` 就代表真人批准了吗？**
-A：要说清边界，避免夸大：`entryHash`/`prevHash` 是无密钥 SHA-256，能发现**朴素改写**（改了内容没重算哈希）和删条目、重排；但**不防**拿到文件写权限后"改内容 + 从该条起重算整条链"的有意重写，`state.py check` 仍会通过。同理，`approvedBy: human:xxx` 只是格式校验，CLI 没有身份认证，能执行命令的人都能写任意人名——本门禁防的是"漏批 / 跳批 / agent 写 agent:self"，**不防伪造批准**。需要抗抵赖时，请配合外部证据。从 2026-12-11 起 `apply` 条目额外记录 `environment`（tty/hostname/pid/ python/tsMonotonic）且纳入哈希链，并拒绝墙钟回拨——这仍不是身份认证，只是提高伪造心理成本与事后追溯颗粒度。
+A：要说清边界，避免夸大：`entryHash`/`prevHash` 是无密钥 SHA-256，能发现**朴素改写**（改了内容没重算哈希）和删条目、重排；但**不防**拿到文件写权限后"改内容 + 从该条起重算整条链"的有意重写，`state.py check` 仍会通过。同理，`approvedBy: human:xxx` 只是格式校验，CLI 没有身份认证，能执行命令的人都能写任意人名——本门禁防的是"漏批 / 跳批 / agent 写 agent:self"，**不防伪造批准**。需要抗抵赖时，请配合外部证据。从 2026-12-11 起 `apply` 条目额外记录 `environment`（tty/hostname/pid/python/tsSkewSec——与上条时间戳的真实偏移秒数）且纳入哈希链，并拒绝墙钟回拨——这仍不是身份认证（各字段都可由执行者自行构造），只是提高伪造心理成本与事后追溯颗粒度。
 
 要校验证据文件本身没被换过，用 `python scripts/state.py check --log <log> --verify-evidence`，它会重算每条 evidence 的 sha256。
 
 #### 外部审批锚定：可复制的具体做法
 
-把批准那一步的 `entryHash` 锚到仓库外的可信载体，之后任何"改内容+重算链"都无法同时改掉锚点：
+把"批准"绑到仓库外的可信载体，之后任何"改内容+重算链"都无法同时改掉锚点。注意两个不同维度：**批准来源**（approve 的 `approval-source`）与**锚定载体**（commit / 审批单），下面按时间顺序给出，可直接复制（先把前两行换成你的实际值）：
 
 ```bash
-# 1) 取出 apply 条目的 entryHash（批准落盘后立刻取）
-EH=$(python -c "import json,sys; d=json.load(open(sys.argv[1])); \
-  print([e for e in d['entries'] if e['state']=='apply'][-1]['entryHash'])" <你的decision-log.json>)
+# 0) 路径变量（改成你的实际路径与 plan 输出的 diffHash）
+LOG=tests/evidence/case3/decision-log.json
+DH='sha256:把plan输出的diffHash填这里'
 
-# 2a) 锚到签名 commit message（推荐：GitHub 上带署名、有时间戳）
+# 1) 批准【之前】：把 $DH 原文贴到内部 issue / 审批单评论里，记下审批单链接，
+#    再用 external-ticket 来源落盘批准（此时链末状态从 await_confirm → apply）：
+python jlc-review.py approve --log "$LOG" --diff-hash "$DH" \
+  --actor human:你的id --approval-source external-ticket \
+  --target-kind project --target-ref 工程名
+
+# 2) 批准【之后】：取出 apply 条目的 entryHash（此刻才存在）
+EH=$(python -c "import json,sys; d=json.load(open(sys.argv[1],encoding='utf-8')); print([e for e in d['entries'] if e['state']=='apply'][-1]['entryHash'])" "$LOG")
+
+# 3) 锚到签名 commit message（推荐：GitHub 上带署名、有时间戳）
 git commit --allow-empty -S -m "approve(diff): $EH"   # -S 需配好 GPG 签名密钥
 
-# 2b) 或锚到内部审批单 / issue：把 $EH 原文贴到评论里，审批来源填 external-ticket：
-python jlc-review.py approve --log <log> --diff-hash <diffHash> \
-  --actor human:<你的id> --approval-source external-ticket \
-  --target-kind project --target-ref <工程名>
-
-# 3) 事后核对：链里的 entryHash 必须与锚点一致
-python scripts/state.py check --log <log>
-python -c "import json,sys; d=json.load(open(sys.argv[1])); \
-  print([e for e in d['entries'] if e['state']=='apply'][-1]['entryHash'])" <你的decision-log.json>
+# 4) 事后核对：链里的 entryHash 必须与锚点 $EH 一致
+python scripts/state.py check --log "$LOG"
+python -c "import json,sys; d=json.load(open(sys.argv[1],encoding='utf-8')); print([e for e in d['entries'] if e['state']=='apply'][-1]['entryHash'])" "$LOG"
 ```
+
+要点：`approve` 必须在取 `entryHash` **之前**（approve 落盘才有 apply 条目）；文件路径用位置参数 `"$LOG"` 传入（不要写成 `python -c "..." <file>`，那个 `<` 是 shell 重定向、脚本的 `sys.argv[1]` 会取不到）；`encoding='utf-8'` 必须有，否则 Windows 默认 GBK 遇到中文 note 会抛 `UnicodeDecodeError`。
 
 > 若不用 GPG，`git commit --allow-empty -m "approve(diff): $EH"` 也能留下平台侧时间戳；但无签名的 commit 作者可伪造，强度低于 `-S`。锚定是把"链内哈希"绑到"链外信用"，不是给哈希链加密钥。
 
@@ -480,7 +490,7 @@ node scripts/eda.js run --dir <project>.eprj3 --file export.js --pcb --save
 - [x] 工程数据路线拍板（本地 `.eprj3`）
 - [x] 仓库脚手架与记录归档
 - [x] 只读检查器（规则引擎部分，含 DFM/交付物检查）
-- [x] 改版 diff 生成与审批状态机（7 状态 + 哈希链，七套自检 30/25/51/23/25/44/20 项全通过，CI 自动跑）
+- [x] 改版 diff 生成与审批状态机（7 状态 + 哈希链，七套自检 30/28/51/23/26/82/24 项全通过，CI 自动跑）
 - [x] 写入白名单与快照/回滚骨架
 - [x] ≥3 个可运行测试案例（真实工程实跑）
 - [ ] LLM 语义审查层（需求一致性判定）
@@ -528,12 +538,12 @@ scripts/
 tests/
 ├── case1.md ~ case4.md       # 四个可运行案例（case4 为 replacePart 实测）
 ├── schema_checks.py          # 审批链 schema 结构断言（30 项）
-├── state_checks.py           # 状态机/门禁/环境上下文/时间戳 25 个正反用例
+├── state_checks.py           # 状态机/门禁/环境上下文/时间戳 28 个正反用例
 ├── report_checks.py          # 报告诚信/健壮性回归（51 项，含丝印渲染与执行能力分区）
 ├── apply_checks.py           # apply 白名单/replacePart 回归（23 项）
-├── silk_checks.py            # DFM-SLK 丝印检测回归（25 项，纯本地无客户端）
-├── cli_checks.py             # 独立 CLI 路由/防后门回归（44 项）
-├── plan_checks.py            # 执行能力标注/报告分区回归（20 项）
+├── silk_checks.py            # DFM-SLK 丝印检测回归（26 项，纯本地无客户端）
+├── cli_checks.py             # 独立 CLI 路由/防后门/help/端到端（82 项）
+├── plan_checks.py            # 执行能力标注/报告分区/防伪造（24 项）
 └── evidence/                 # 运行证据（含成功链与各轮失败归档，JSON 文本）
 ```
 
@@ -602,12 +612,12 @@ python scripts/verify.py --log tests/evidence/decision-log.json \
 
 ```bash
 python tests/schema_checks.py .review/decision-log.schema.json   # 约束 schema 结构（30 项断言）
-python tests/state_checks.py                                     # 状态机/门禁/环境上下文/时间戳（25 项）
+python tests/state_checks.py                                     # 状态机/门禁/环境上下文/时间戳（28 项）
 python tests/report_checks.py                                    # 报告诚信/健壮性回归（51 项）
 python tests/apply_checks.py                                     # apply 白名单/replacePart 回归（23 项）
-python tests/silk_checks.py                                      # DFM-SLK 丝印检测回归（25 项，无需客户端）
-python tests/cli_checks.py                                       # 独立 CLI 路由/防后门回归（44 项）
-python tests/plan_checks.py                                      # 执行能力标注/报告分区回归（20 项）
+python tests/silk_checks.py                                      # DFM-SLK 丝印检测回归（26 项，无需客户端）
+python tests/cli_checks.py                                       # 独立 CLI 路由/防后门/help/端到端（82 项）
+python tests/plan_checks.py                                      # 执行能力标注/报告分区/防伪造（24 项）
 python -m py_compile scripts/*.py jlc-review.py                   # 脚本语法（bash/Git Bash；PowerShell 不展开 *，需逐个列出）
 ```
 
@@ -621,7 +631,7 @@ python -m py_compile scripts/*.py jlc-review.py                   # 脚本语法
 
 - 运行时证据落 `tests/evidence/<case>/`：`inspect.json`、`diff.json`、`decision-log.json`、`client-drc.raw.json`、`verify.json`、`apply-summary.json`（后者为 DEVLOG 转录，非运行时落盘）
 - `decision-log.json` 的 `entries[]` **只追加**：`seq` 连续 + `entryHash`/`prevHash` 哈希链，由 `scripts/state.py` 校验
-- `apply` 必须带 `approvedBy: human:<id>` 且 `approvalSource` 在 schema 枚举内——`state.py append` 与 `apply.py` 都会校验；`apply` 条目另记 `environment`（tty/hostname/pid/python/tsMonotonic，纳入哈希链）并拒绝墙钟回拨。**边界要说清**：CLI 没有身份认证，`human:` 只是格式约束，能敲命令的人都可以写 `human:任意名`；`environment` 只是提高伪造心理成本、不是认证。本门禁防的是"漏批/跳批/agent 自己写 agent:self"，**不防**有权访问文件系统者伪造批准。需要抗抵赖时应配合外部审批锚定（见 FAQ「外部审批锚定：可复制的具体做法」）。
+- `apply` 必须带 `approvedBy: human:<id>` 且 `approvalSource` 在 schema 枚举内——`state.py append` 与 `apply.py` 都会校验；`apply` 条目另记 `environment`（tty/hostname/pid/python/tsSkewSec——与上条的真实偏移秒数，纳入哈希链）并拒绝墙钟回拨。**边界要说清**：CLI 没有身份认证，`human:` 只是格式约束，能敲命令的人都可以写 `human:任意名`；`environment` 只是提高伪造心理成本、不是认证。本门禁防的是"漏批/跳批/agent 自己写 agent:self"，**不防**有权访问文件系统者伪造批准。需要抗抵赖时应配合外部审批锚定（见 FAQ「外部审批锚定：可复制的具体做法」）。
 - `verify` 先把 `verify.json` 落盘，再把它的 `sha256` 写进状态条目的 `evidence`，判定可回溯到原始证据
 - `apply` 前必做工程快照，失败回滚
 

@@ -173,9 +173,12 @@ def main(argv=None) -> int:
         json.dump(diff, f, ensure_ascii=False, indent=2)
         f.write('\n')
 
-    # 复算一次，确保落盘内容与 diffHash 自洽
-    if state.diff_hash(changes) != digest:
-        raise SystemExit('diffHash 复算不一致，拒绝进入 await_confirm')
+    # 从**落盘文件**读回复算（不是内存里的 changes）：确保序列化后内容与 diffHash
+    # 自洽，apply 读同一文件时能算出同一个 hash（评审 P2；内存复算漏掉序列化差异）。
+    with open(diff_path, encoding='utf-8') as f:
+        reloaded = json.load(f)
+    if state.diff_hash(reloaded['changes']) != digest:
+        raise SystemExit('diffHash 复算不一致（落盘文件与内存不符），拒绝进入 await_confirm')
 
     # 先落 plan 状态，再落 await_confirm（状态机要求 inspect -> plan -> await_confirm）
     # 状态门禁已在开头前置完成，此处不再重复读取日志。

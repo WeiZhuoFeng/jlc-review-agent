@@ -99,12 +99,35 @@ def test_report_backcompat():
     check('可自动修复' in html, '旧 diff 也分区展示')
 
 
+def test_report_anti_forgery():
+    """diff 里的 execution 字段被篡改时，报告按 op 权威复算，不盲信（评审 P2）。"""
+    forged = [{'op': 'pcb.silkAvoid', 'execution': 'auto', 'autoExecutable': True,
+               'target': {'kind': 'pad', 'ref': 'R1.1'}}]
+    check(report._execution_of(forged[0]) == 'manual-only',
+          '伪造 execution=auto 的 silkAvoid 仍判 manual-only')
+    html = report.render_changes(forged)
+    # 说明段本身含"可自动修复"字样，故按数据行断言：silkAvoid 行必须是 warn 徽章
+    silk_row = [ln for ln in html.splitlines() if 'pcb.silkAvoid' in ln]
+    check(bool(silk_row), '伪造 op 仍在报告中渲染')
+    check('badge warn' in silk_row[0] and 'badge ok' not in silk_row[0],
+          '伪造字段不会把占位 op 渲染成可自动（该行用 warn 徽章）')
+
+
+def test_execution_matches_apply_allowlist():
+    """plan.EXECUTION 与 apply.ALLOWED_OPS 对齐，防两表靠人肉同步漂移（评审 P2）。"""
+    import apply as apply_mod
+    check(set(plan.EXECUTION) == set(apply_mod.ALLOWED_OPS),
+          'EXECUTION 与 ALLOWED_OPS 操作集合一致')
+
+
 def main():
     test_annotate()
     test_all_ops_registered()
     test_unknown_conservative()
     test_report_partition()
     test_report_backcompat()
+    test_report_anti_forgery()
+    test_execution_matches_apply_allowlist()
     print('PLAN CHECKS PASSED (%d checks)' % CHECKS)
     return 0
 

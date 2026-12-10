@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://github.com/WeiZhuoFeng/jlc-review-agent/.review/decision-log.schema.json",
   "title": "jlc-review decision log",
-  "description": "审查 Skill 的审批链落盘结构。记录 inspect -> plan -> await_confirm -> apply -> verify 的每一次状态转换，供评审核对「改版建议是否经过人工批准」。本文件只定义结构与合法状态集合；状态转换的合法性判定与追加写入由 scripts/state.py 负责。",
+  "description": "审查 Skill 的审批链落盘结构。记录 inspect -> plan -> await_confirm -> apply -> verify 的每一次状态转换，供评审核对「改版建议是否经过人工批准」。本文件是文档性结构契约（供评审核对字段约定），不是运行时校验器：状态转换合法性、哈希链、批准门禁、证据 sha 均由 scripts/state.py 在 append/check 时强制，本仓不引入 jsonschema 依赖。",
   "type": "object",
   "additionalProperties": false,
   "required": ["schemaVersion", "project", "entries"],
@@ -57,8 +57,8 @@
         },
         "id": {
           "type": "string",
-          "pattern": "^[A-Za-z0-9_-]{6,32}$",
-          "description": "条目唯一标识。"
+          "pattern": "^[A-Za-z0-9_-]{3,32}$",
+          "description": "条目唯一标识。state.py 缺省生成 e001/e002…（4 位），故下限为 3，与实现对齐。"
         },
         "ts": {
           "type": "string",
@@ -147,7 +147,7 @@
           "type": "object",
           "additionalProperties": false,
           "description": "apply 条目的审批环境上下文。不是身份认证（CLI 无身份、字段可自行构造），仅提高伪造心理成本与事后追溯颗粒度；纳入 entryHash，篡改会破坏哈希链。历史条目无此字段属正常。",
-          "required": ["tty", "hostname", "pid", "python", "tsMonotonic"],
+          "required": ["tty", "hostname", "pid", "python", "tsSkewSec"],
           "properties": {
             "tty": {
               "type": "boolean",
@@ -168,9 +168,9 @@
               "minLength": 1,
               "description": "落盘批准时的 Python 解释器版本（major.minor）。"
             },
-            "tsMonotonic": {
-              "type": "boolean",
-              "description": "本次时间戳是否不早于上一条（墙钟未回拨）。"
+            "tsSkewSec": {
+              "type": ["number", "null"],
+              "description": "本条时间戳相对上一条的偏移秒数（正=前进，0=同秒，null=首条或解析失败）。墙钟回拨由 state.py 门禁拒绝，不会落盘负值。"
             }
           }
         }

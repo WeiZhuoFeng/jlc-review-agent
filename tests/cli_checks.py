@@ -3,16 +3,20 @@
 用法（仓库根目录）：
     python tests/cli_checks.py
 
-纯本地用例，不启动客户端、不真实执行子命令，只锁：
-  - 六个子命令都映射到正确的底层脚本
+纯本地用例（不启动客户端；部分用 subprocess 真跑 CLI，但都是无客户端路径）：
+  - 八个子命令都映射到正确的底层脚本
   - 参数原样透传、approve/log 的固定前缀正确
-  - 后门参数（--force/--yes/--skip-approve 等）一律拒绝
+  - 后门参数（--force/--yes/--skip-approve/--no-verify 等）一律拒绝
   - approve 必须有 human: 主体、diff-hash、合法 approval-source、target
+  - --help 示例/子命令帮助/缺参提示/端到端落盘（覆盖"文档命令照抄跑不通"类问题）
   - 只依赖 Python 标准库（不 import 任何 DSH / WorkBuddy / 第三方模块）
 """
 import importlib.util
+import json
 import os
+import subprocess
 import sys
+import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -48,14 +52,16 @@ def script_of(cmd):
 
 def test_routes():
     expected = {
+        'init': 'state.py',
         'check': 'check_project.py',
+        'inspect': 'state.py',
         'plan': 'plan.py',
         'apply': 'apply.py',
         'verify': 'verify.py',
         'approve': 'state.py',
         'log': 'state.py',
     }
-    check(set(cli.ROUTES) == set(expected), '六个子命令集合正确')
+    check(set(cli.ROUTES) == set(expected), '八个有序子命令集合正确')
     for sub, script in expected.items():
         args = [sub]
         if sub == 'approve':
@@ -88,9 +94,13 @@ def test_fixed_prefix():
 
 
 def test_no_backdoor():
-    for flag in ['--force', '--yes', '--skip-approve', '--no-approve', '--auto-approve']:
+    for flag in ['--force', '--yes', '--skip-approve', '--no-verify',
+                 '--no-approve', '--auto-approve']:
         raises(lambda f=flag: cli.build_command(['apply', f]),
-               '人工审批不可绕过', '拒绝后门 %s' % flag)
+               '禁止跳过类参数', '拒绝后门 %s' % flag)
+    # --force=true 形式也要拦（不能只精确匹配整个 token）
+    raises(lambda: cli.build_command(['apply', '--force=true']),
+           '禁止跳过类参数', '拒绝 --force=value 形式')
 
 
 def test_approve_gate():
@@ -146,9 +156,75 @@ def test_stdlib_only():
             imported.update(a.name.split('.')[0] for a in node.names)
         elif isinstance(node, ast.ImportFrom) and node.module:
             imported.add(node.module.split('.')[0])
-    allowed = {'__future__', 'os', 'sys', 'argparse', 'subprocess'}
-    check(imported <= allowed, 'CLI 只 import 标准库：实际 %s' % sorted(imported))
+    allowed = {'__future__', 'os', 'sys', 'subprocess'}
+    check(imported <= allowed, 'CLI 只 import 标准库（无未用 argparse）：实际 %s' % sorted(imported))
     check('subprocess' in imported, 'CLI 用 subprocess 转发到底层脚本')
+
+
+def run_cli(*args):
+    return subprocess.run([sys.executable, os.path.join(ROOT, 'jlc-review.py')] + list(args),
+                          capture_output=True, text=True, encoding='utf-8', errors='replace')
+
+
+def test_help_examples_runnable():
+    """顶层 --help 打印的 approve 示例参数必须齐全（评审 P0-1 类问题）。"""
+    r = run_cli('--help')
+    check(r.returncode == 0, '--help 退出码 0')
+    approve_lines = [ln for ln in r.stdout.splitlines() if 'jlc-review.py approve' in ln]
+    check(bool(approve_lines), '--help 含 approve 用法行')
+    if approve_lines:
+        for required in ('--approval-source', '--diff-hash', '--actor',
+                         '--target-kind', '--target-ref'):
+            check(required in approve_lines[0], 'approve 示例含 %s' % required)
+
+
+def test_subcommand_help():
+    """子命令级 --help 必须先于门禁，exit 0 且打印参数说明。"""
+    for sub in ('approve', 'check', 'plan', 'init', 'inspect', 'apply', 'verify', 'log'):
+        r = run_cli(sub, '--help')
+        check(r.returncode == 0, '%s --help 退出码 0（未被门禁拦截）' % sub)
+        check('usage:' in r.stdout.lower(), '%s --help 打印了用法' % sub)
+
+
+def test_approve_missing_args():
+    """approve 缺参退出非 0 且提示具体缺什么（不静默成功）。"""
+    r = run_cli('approve', '--log', 'x.json')
+    check(r.returncode != 0, 'approve 缺参被拒')
+    check('human:' in (r.stderr + r.stdout), '缺参提示含 human: 要求')
+
+
+def test_end_to_end_chain():
+    """临时链跑 init→inspect→plan→approve 全程落盘（无需客户端）。"""
+    tmp = tempfile.mkdtemp(prefix='cli-e2e-')
+    log = os.path.join(tmp, 'log.json')
+    try:
+        r1 = run_cli('init', '--log', log, '--project-path', 'examples/demo.eprj3', '--name', 'demo')
+        check(r1.returncode == 0, 'CLI init 成功')
+        r2 = run_cli('inspect', '--log', log, '--actor', 'agent:me',
+                     '--target-kind', 'project', '--target-ref', 'demo')
+        check(r2.returncode == 0, 'CLI inspect 成功')
+        r3 = run_cli('plan', '--inspect', os.path.join(ROOT, 'tests', 'evidence', 'case3', 'inspect.json'),
+                     '--out', os.path.join(tmp, 'out'), '--log', log, '--actor', 'agent:me',
+                     '--proposal', os.path.join(ROOT, 'tests', 'evidence', 'case3', 'proposal.json'))
+        check(r3.returncode == 0, 'CLI plan 成功: %s' % r3.stderr.strip())
+        # approve 的 diffHash 必须与 plan 实际算出的一致，硬编码会过不了门禁。
+        # 从落盘的 diff.json 读（plan 的 stdout 混有子步骤 JSON，不能直接 json.loads）。
+        diff_path = os.path.join(tmp, 'out', 'diff.json')
+        h = json.load(open(diff_path, encoding='utf-8'))['diffHash']
+        r4 = run_cli('approve', '--log', log, '--diff-hash', h, '--actor', 'human:e2e',
+                     '--approval-source', 'external-ticket',
+                     '--target-kind', 'project', '--target-ref', 'demo')
+        check(r4.returncode == 0, 'CLI approve 成功')
+        data = json.load(open(log, encoding='utf-8'))
+        states = [e['state'] for e in data['entries']]
+        check(states == ['inspect', 'plan', 'await_confirm', 'apply'],
+              '端到端状态链正确：%s' % states)
+        apply_entry = [e for e in data['entries'] if e['state'] == 'apply'][-1]
+        check(apply_entry.get('approvedBy') == 'human:e2e', 'approve 落盘 approvedBy 正确')
+        check('environment' in apply_entry, 'approve 落盘含 environment')
+    finally:
+        import shutil
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 def main():
@@ -159,6 +235,10 @@ def main():
     test_approve_gate()
     test_unknown_sub()
     test_stdlib_only()
+    test_help_examples_runnable()
+    test_subcommand_help()
+    test_approve_missing_args()
+    test_end_to_end_chain()
     print('CLI CHECKS PASSED (%d checks)' % CHECKS)
     return 0
 

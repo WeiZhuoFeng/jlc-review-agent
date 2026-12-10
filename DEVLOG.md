@@ -507,3 +507,31 @@ lceda-pro session close --session <id> --destroy
 **自查补修（写完复核指令前自己挑刺发现）**：CLI 的 approve 示例命令缺 `--approved-by`，而底层 `state.py` 的 apply 门禁强制该字段——照文档抄会失败。修 `build_command`：approve 缺省 `--approved-by` 时用 `human:` actor 自动补齐（显式 given 优先、不重复），cli 回归 42→44 项，并端到端验证 approve 成功落盘、`approvedBy=human:alice`。这类"文档示例与底层门禁不一致"正是独立复核要重点查的。
 
 **仍未做（诚信边界，未声称完成）**：直接在 PCB 上编辑几何/丝印/板框仍受客户端 beta 写 API 崩溃所限；演示视频与 DSH 自动加载实测需本人/环境配合，本轮只交付分镜与步骤。
+
+
+## 交接 10：按 DeepSeek 独立评审修 P0/P1/P2（2026-12-11）
+
+用户把独立 DeepSeek 评审结果（10 张截图）发回。它用 Python 标准库解析 .git 还原 diff（本机无 git），实跑七套回归，结论「有条件可交付」：代码主体诚实、无占位冒充/无夸大安全，但有两处 P0「照文档抄命令跑不通」，正是我上一轮自查补修的同类。本轮全部修复。
+
+**P0（2 项，均已实跑修复）**
+- P0-1 `jlc-review.py` docstring 第 19 行 approve 示例缺 `--approval-source`，照抄 exit 2 → 补上；cli_checks 加「--help 示例参数须齐全」断言。
+- P0-2 README「外部审批锚定」三条命令全跑不通：① `python -c "..." <file>` 把文件当 stdin 重定向、`sys.argv[1]` 取不到 → 改为位置参数 `"$LOG"`；② `json.load(open(...))` 缺 `encoding='utf-8'`，Windows GBK 遇中文 note 抛 UnicodeDecodeError → 补上；③ 2b 顺序矛盾（批准后才取 entryHash，却又再 approve）→ 重构为按时间顺序：先 approve（external-ticket）→ 再取 apply entryHash → 再签 commit。用含中文 note 的真实日志端到端复验通过。
+
+**P1（5 项）**
+- P1-1 `approve --help` 被门禁拦截 exit 2 → main() 把子命令 `--help` 提到 build_command 之前直接透传底层，八个子命令 help 全 exit 0。
+- P1-2 README 路径 B「六条命令」缺 init/inspect 无法闭环 → 给 CLI 加 `init`/`inspect` 两个子命令（state init / append inspect），路径 B 补成八步有序命令，端到端跑通 init→inspect→plan→approve。
+- P1-3「agent 不得自批」是文案非实现 → 收敛措辞为「actor 必须 human: 前缀（格式约束，无身份认证；防漏批不防伪造）」，CLI 错误文案/README 同步，不夸大。
+- P1-4 schema 的 id pattern `{6,32}` 与 state.py 生成的 `e001`（4 位）矛盾、且 schema 从未被运行时校验 → pattern 放宽为 `{3,32}` 与实现对齐；schema description 明确「文档性契约，运行时由 state.py 强制，不引入 jsonschema」。
+- P1-5 cli_checks 只测字符串拼接、抓不到 P0 类错误 → 加 4 组 subprocess 级用例：--help 示例、子命令 help、approve 缺参、端到端落盘链。cli 回归 44→82 项。
+
+**P2（有价值项全做）**
+- tsMonotonic 恒 true 零信息量 → 改为 `tsSkewSec`（与上条的真实偏移秒数），schema/测试/README 同步；跨时区回拨补测（防「解析失败恒 true」蒙混）。
+- report.py 不再盲信 diff 的 execution 字段 → 按 op 名权威复算（手工改 diff 把 silkAvoid 标 auto 仍渲染为需手动），plan_checks 加防伪造断言。
+- plan.py diffHash 复算读回落盘文件（验证序列化无损）；plan_checks 加 EXECUTION 与 apply.ALLOWED_OPS 集合对齐断言。
+- apply_checks 的 `is not _not_implemented(...)` 恒真断言改为 `__name__` 检查；report_checks 样例缺失改显式 SKIP 不静默假绿。
+- CLI `_flag_value` 支持 `--flag=value`（原会静默覆盖用户显式 --approved-by）；后门黑名单补 `--no-verify` 与 `--force=value` 形式；删未用 argparse。
+- CI 注释六套→七套、state 19→28；silk fixture 的 PCB sha256 写成断言（d096c5e7…），把 README 宣称变可复核回归。
+
+**最终验证**：七套全绿 schema 30 / state 28 / apply 23 / report 51 / silk 26 / cli 82 / plan 24；py_compile 通过。
+
+**仍未做（边界不变）**：直接编辑 PCB 几何/丝印/板框仍受客户端 beta 写 API 所限；演示视频待本人录、DSH 自动加载待实测。本轮无新增夸大。

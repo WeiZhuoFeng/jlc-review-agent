@@ -122,20 +122,26 @@ def now_iso() -> str:
     return datetime.now().astimezone().isoformat(timespec='seconds')
 
 
-def ts_monotonic(entries: list, ts: str) -> bool:
-    """新时间戳不早于链上最后一条。禁用墙钟回拨提升事后追溯可信度。
+def ts_skew_seconds(entries: list, ts: str) -> float | None:
+    """新时间戳相对链上末条的偏移秒数（正=前进，负=回拨）。
 
     用 datetime 比较而非字符串：偏移不同（如 +08:00 vs Z）的 ISO 串字典序不可靠。
-    历史条目 ts 格式异常时返回 True（不误伤旧日志），由 schema 层另行约束格式。
+    解析失败返回 None（不误伤旧日志），由 schema 层另行约束格式。
     """
     if not entries:
-        return True
+        return None
     try:
         prev = datetime.fromisoformat(entries[-1]['ts'])
         cur = datetime.fromisoformat(ts)
     except (ValueError, KeyError, TypeError):
-        return True
-    return cur >= prev
+        return None
+    return (cur - prev).total_seconds()
+
+
+def ts_monotonic(entries: list, ts: str) -> bool:
+    """新时间戳不早于链上最后一条。墙钟回拨视为伪造信号，拒绝追加。"""
+    skew = ts_skew_seconds(entries, ts)
+    return True if skew is None else skew >= 0
 
 
 def capture_environment(entries: list, ts: str) -> dict:
@@ -145,18 +151,20 @@ def capture_environment(entries: list, ts: str) -> dict:
       - tty：是否在交互终端落盘的批准
       - hostname / pid：哪台机器、哪个进程
       - python：解释器版本
-      - tsMonotonic：墙钟是否未回拨（ts 由服务端 now_iso 生成）
+      - tsSkewSec：本条与上条时间戳的偏移秒数（真实测量，不是恒 true 的标志；
+        回拨已被 cmd_append 门禁拒绝，此处为正数或 0；首条为 null）
     """
     try:
         tty = bool(sys.stdin.isatty())
     except (AttributeError, ValueError):
         tty = False
+    skew = ts_skew_seconds(entries, ts)
     return {
         'tty': tty,
         'hostname': socket.gethostname(),
         'pid': os.getpid(),
         'python': '%d.%d' % sys.version_info[:2],
-        'tsMonotonic': ts_monotonic(entries, ts),
+        'tsSkewSec': None if skew is None else round(skew, 3),
     }
 
 
@@ -280,8 +288,10 @@ def cmd_append(args) -> int:
     ts = now_iso()
     # 墙钟回拨拒绝：批准时间倒退是伪造/篡改链的信号（秒级粒度，同秒允许）
     if not ts_monotonic(entries, ts):
-        raise SystemExit('时间戳回拨：新记录 %s 早于链上末条 %s，拒绝追加'
-                         % (ts, entries[-1].get('ts')))
+        skew = ts_skew_seconds(entries, ts)
+        raise SystemExit('时间戳回拨：新记录 %s 早于链上末条 %s（偏移 %s 秒），拒绝追加；'
+                         '若为时钟超前/历史遗留，请校准系统时间后重试'
+                         % (ts, entries[-1].get('ts'), skew))
 
     entry = {
         'seq': len(entries) + 1,

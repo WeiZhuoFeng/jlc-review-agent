@@ -169,7 +169,9 @@ def test_sample_report_no_uppercase_bool():
     sample = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                           'evidence', 'case3', 'report.html')
     if not os.path.isfile(sample):
-        return  # 样例未生成时跳过，不硬失败
+        # 显式打印 SKIP 而非静默 return：避免 CI 假绿（评审 P2）
+        print('  SKIP test_sample_report_no_uppercase_bool: 样例 report.html 缺失')
+        return
     html = open(sample, encoding='utf-8').read()
     check('passed:True' not in html, '样例报告残留 passed:True')
     check('passed:False' not in html, '样例报告残留 passed:False')

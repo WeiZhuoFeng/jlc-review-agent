@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """jlc-review —— 嘉立创 EDA 工程审查的独立 CLI 入口。
 
-把核心链路 check → plan → approve → apply → verify 封装为命令行子命令，
-让审查能力**不依赖 DSH / WorkBuddy 宿主的 Skill 自动加载机制**。
+把核心链路 init → check → inspect → plan → approve → apply → verify → log
+封装为命令行子命令，让审查能力**不依赖 DSH / WorkBuddy 宿主的 Skill 自动加载机制**。
 
 设计约定（诚信红线，勿改）：
   1. 本文件只做「参数转发 + 友好提示 + 防后门」，不重新实现任何判定逻辑；
@@ -14,16 +14,17 @@
 
 用法：
   python jlc-review.py --help
-  python jlc-review.py check    --project <工程>.eprj3 --out <证据目录> [--client ...]
-  python jlc-review.py plan     --inspect <inspect.json> --out <目录> --log <log.json> --actor agent:me [--proposal ...]
-  python jlc-review.py approve  --log <log.json> --diff-hash sha256:... --actor human:<id> --target-kind project --target-ref <name>
-  python jlc-review.py apply    --log <log.json> --diff <diff.json> --project <工程> --snapshot <快照目录> --actor agent:me
-  python jlc-review.py verify   --log <log.json> --project <工程> --out <目录> --actor agent:me
-  python jlc-review.py log      --log <log.json> [--verify-evidence]
+  python jlc-review.py init    --log <log.json> --project-path <仓库相对路径>.eprj3 --name <工程名>
+  python jlc-review.py check   --project <工程>.eprj3 --out <证据目录> [--client ...]
+  python jlc-review.py inspect --log <log.json> --actor agent:me --target-kind project --target-ref <工程名>
+  python jlc-review.py plan    --inspect <inspect.json> --out <目录> --log <log.json> --actor agent:me [--proposal ...]
+  python jlc-review.py approve --log <log.json> --diff-hash sha256:... --actor human:<id> --approval-source human-cli --target-kind project --target-ref <name>
+  python jlc-review.py apply   --log <log.json> --diff <diff.json> --project <工程> --snapshot <快照目录> --actor agent:me
+  python jlc-review.py verify  --log <log.json> --project <工程> --out <目录> --actor agent:me
+  python jlc-review.py log     --log <log.json> [--verify-evidence]
 """
 from __future__ import annotations
 
-import argparse
 import os
 import subprocess
 import sys
@@ -34,7 +35,9 @@ SCRIPTS = os.path.join(HERE, 'scripts')
 # 子命令 -> (底层脚本, 固定前缀参数)。前缀参数插在透传参数之前。
 # approve/log 复用 state.py，只是选择不同的子命令与状态。
 ROUTES = {
+    'init':    ('state.py', ['init']),
     'check':   ('check_project.py', []),
+    'inspect': ('state.py', ['append', '--state', 'inspect', '--from', 'null']),
     'plan':    ('plan.py', []),
     'apply':   ('apply.py', []),
     'verify':  ('verify.py', []),
@@ -42,12 +45,17 @@ ROUTES = {
     'log':     ('state.py', ['check']),
 }
 
-# 明确禁止的后门参数：人工审批不可绕过。
-FORBIDDEN_FLAGS = {'--force', '--yes', '--skip-approve', '--no-approve', '--auto-approve'}
+# 禁止的跳过类参数。与 apply.py:637 的 forbidden 对齐（并多禁几个同义写法）。
+# 注意：这里拒绝的是"命令行参数层面"的跳过；human: 前缀本身只是格式约束、
+# 无身份认证——门禁真正防的是漏批/跳批，不是伪造批准（见 README FAQ）。
+FORBIDDEN_FLAGS = {'--force', '--yes', '--skip-approve', '--no-verify',
+                   '--no-approve', '--auto-approve'}
 
 # 每个子命令成功后的「下一步」提示（写到 stderr，不污染底层脚本的 JSON 输出）。
 NEXT_HINT = {
-    'check':   '下一步：用 state.py init + append 写入 inspect 状态，再跑 plan。',
+    'init':    '审批链已初始化。下一步跑 inspect 写入首个状态。',
+    'inspect': 'inspect 状态已落盘。下一步跑 plan 生成方案。',
+    'check':   '下一步：用 init + inspect 写入审批链起点，再跑 plan。',
     'plan':    '已停在 await_confirm，工程零改动。需人工审阅 diff 后跑 approve。',
     'approve': '已落盘人工批准（apply 状态）。现在可跑 apply 执行白名单写入。',
     'apply':   '写入完成（成功或已干净回滚）。现在跑 verify 做客户端 DRC 复验。',
@@ -61,11 +69,17 @@ class CliError(Exception):
 
 
 def _flag_value(tokens: list[str], flag: str) -> str | None:
-    """取 --flag value 形式的值；不存在或没有值返回 None。"""
-    if flag in tokens:
-        idx = tokens.index(flag)
-        if idx + 1 < len(tokens):
-            return tokens[idx + 1]
+    """取 --flag value 或 --flag=value 两种 argparse 常规形式的值。
+
+    只认 --flag value 会漏掉 --flag=value：approve --actor=human:alice 被误判为
+    没给 actor；更糟的是 --approved-by=human:bob 被判"没给"后又被自动补上
+    --approved-by human:<actor>，argparse 取后者，静默覆盖用户显式值（评审 P2）。
+    """
+    for i, tok in enumerate(tokens):
+        if tok == flag:
+            return tokens[i + 1] if i + 1 < len(tokens) else None
+        if tok.startswith(flag + '='):
+            return tok[len(flag) + 1:]
     return None
 
 
@@ -81,10 +95,12 @@ def build_command(argv: list[str]) -> list[str]:
         raise CliError('未知子命令 %r；可用：%s' % (sub, ', '.join(ROUTES)))
     rest = list(argv[1:])
 
-    # 防后门：任何子命令都不得携带跳过审批的参数。
+    # 防后门：任何子命令都不得携带跳过类参数（含 --force=true 形式）。
+    # 措辞刻意精确：拒绝的是命令行参数，不宣称"审批不可绕过"——human: 前缀
+    # 无身份认证，这是格式约束而非强认证（见 README FAQ）。
     for token in rest:
-        if token in FORBIDDEN_FLAGS:
-            raise CliError('禁止参数 %s：人工审批不可绕过' % token)
+        if token.split('=', 1)[0] in FORBIDDEN_FLAGS:
+            raise CliError('CLI 禁止跳过类参数 %s（审批门禁见 state.py）' % token)
 
     script, prefix = ROUTES[sub]
     script_path = os.path.join(SCRIPTS, script)
@@ -96,7 +112,8 @@ def build_command(argv: list[str]) -> list[str]:
     if sub == 'approve':
         actor = _flag_value(rest, '--actor')
         if not actor or not actor.startswith('human:'):
-            raise CliError('approve 的 --actor 必须是 human:<id>，agent 不得自批')
+            raise CliError('approve 的 --actor 必须是 human:<id> 格式'
+                           '（格式约束，无身份认证；防漏批不防伪造批准）')
         if not _flag_value(rest, '--diff-hash'):
             raise CliError('approve 必须提供 --diff-hash（绑定已审阅的 diff）')
         source = _flag_value(rest, '--approval-source')
@@ -119,15 +136,26 @@ def main(argv=None) -> int:
     if not argv or argv[0] in ('-h', '--help'):
         print(__doc__)
         return 0
-    # 子命令级的 --help 交给底层脚本解释其完整参数说明。
+
+    # 子命令级 --help：直接转发给底层脚本的完整参数说明，且**先于**门禁检查。
+    # 否则 approve --help 会因缺 --actor/diff-hash 被 build_command 的门禁拦下而 exit 2，
+    # 用户看不到帮助（第二轮评审 P1-1）。帮助请求永远不该受审批门禁约束。
+    want_help = any(t in ('-h', '--help') for t in argv[1:])
+    if want_help and argv[0] in ROUTES:
+        script, _ = ROUTES[argv[0]]
+        cmd = [sys.executable, os.path.join(SCRIPTS, script), '--help']
+        try:
+            return subprocess.run(cmd).returncode
+        except OSError as exc:
+            print('jlc-review: 无法启动底层脚本：%s' % exc, file=sys.stderr)
+            return 2
+
     try:
         cmd = build_command(argv)
     except CliError as exc:
         print('jlc-review: %s' % exc, file=sys.stderr)
         return 2
 
-    # 若用户请求子命令帮助，直接执行（底层 argparse 会打印后退出 0）。
-    want_help = any(t in ('-h', '--help') for t in argv[1:])
     try:
         rc = subprocess.run(cmd).returncode
     except OSError as exc:
