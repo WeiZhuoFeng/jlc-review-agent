@@ -78,13 +78,14 @@ def test_report_partition():
     changes = [
         {'op': 'sch.setNoConnect', 'execution': 'auto', 'target': {'kind': 'pin', 'ref': 'U1.6'}},
         {'op': 'pcb.keepout', 'execution': 'manual-only', 'autoExecutable': False,
-         'executionNote': '需手动调整 keepout', 'target': {'kind': 'pad', 'ref': 'R1.1'}},
+         'rationale': '需手动调整 keepout', 'target': {'kind': 'pad', 'ref': 'R1.1'}},
     ]
     html = report.render_changes(changes)
     check('可自动修复' in html, '报告含"可自动修复"分区')
     check('需手动操作' in html, '报告含"需手动操作"分区')
     check('badge ok' in html and 'badge warn' in html, '两种徽章都渲染')
-    check('需手动调整 keepout' in html, '报告显示手动说明')
+    check('需手动调整 keepout' in html, '报告显示改版理由（rationale）')
+    check('当前不可自动执行' in html, 'manual-only 行显示权威执行能力说明（不读 diff 的 executionNote）')
 
 
 def test_report_backcompat():
@@ -100,8 +101,9 @@ def test_report_backcompat():
 
 
 def test_report_anti_forgery():
-    """diff 里的 execution 字段被篡改时，报告按 op 权威复算，不盲信（评审 P2）。"""
+    """diff 里的 execution/executionNote 被篡改时，报告按 op 权威复算，不盲信（评审 P2）。"""
     forged = [{'op': 'pcb.silkAvoid', 'execution': 'auto', 'autoExecutable': True,
+               'executionNote': '已实测可自动落盘（伪造文本）',
                'target': {'kind': 'pad', 'ref': 'R1.1'}}]
     check(report._execution_of(forged[0]) == 'manual-only',
           '伪造 execution=auto 的 silkAvoid 仍判 manual-only')
@@ -111,6 +113,22 @@ def test_report_anti_forgery():
     check(bool(silk_row), '伪造 op 仍在报告中渲染')
     check('badge warn' in silk_row[0] and 'badge ok' not in silk_row[0],
           '伪造字段不会把占位 op 渲染成可自动（该行用 warn 徽章）')
+    # 只取最后一个 <td>（说明列）断言。不能对整行断言「当前不可自动执行」——
+    # 那句话同时出现在徽章 label 里，会变成恒真断言抓不到 reason 被篡改（变异测试发现）。
+    reason_cell = silk_row[0].split('<td>')[-1]
+    check('已实测可自动落盘' not in reason_cell,
+          '伪造的 executionNote 不会出现在说明列（第三轮 P2-4）')
+    check('当前不可自动执行' in reason_cell,
+          '说明列（非徽章）用权威文案，与 warn 徽章一致')
+
+
+def test_report_authoritative_table_matches_plan():
+    """report._AUTHORITATIVE_MODE 是第三份能力表，必须与 plan.EXECUTION 对齐（评审 P2-5）。"""
+    check(set(report._AUTHORITATIVE_MODE) == set(plan.EXECUTION),
+          'report 权威表与 plan.EXECUTION 的 op 集合一致')
+    for op, (mode, _auto, _note) in plan.EXECUTION.items():
+        check(report._AUTHORITATIVE_MODE.get(op) == mode,
+              '%s 的 report 权威 mode 与 plan 一致（%s）' % (op, mode))
 
 
 def test_execution_matches_apply_allowlist():
@@ -127,6 +145,7 @@ def main():
     test_report_partition()
     test_report_backcompat()
     test_report_anti_forgery()
+    test_report_authoritative_table_matches_plan()
     test_execution_matches_apply_allowlist()
     print('PLAN CHECKS PASSED (%d checks)' % CHECKS)
     return 0

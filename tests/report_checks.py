@@ -168,10 +168,9 @@ def test_sample_report_no_uppercase_bool():
     """仓库样例 report.html 不得残留大写 passed:True/False（评审发现曾漂移）。"""
     sample = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                           'evidence', 'case3', 'report.html')
-    if not os.path.isfile(sample):
-        # 显式打印 SKIP 而非静默 return：避免 CI 假绿（评审 P2）
-        print('  SKIP test_sample_report_no_uppercase_bool: 样例 report.html 缺失')
-        return
+    # 样例已入库（git ls-files 可查），缺失说明 checkout 不完整或样例被误删，
+    # 必须是硬失败而非 SKIP——否则样例被移走时这条断言会静默假绿（第三轮 P2-6）。
+    check(os.path.isfile(sample), '入库样例 report.html 缺失， CI checkout 不完整: %s' % sample)
     html = open(sample, encoding='utf-8').read()
     check('passed:True' not in html, '样例报告残留 passed:True')
     check('passed:False' not in html, '样例报告残留 passed:False')

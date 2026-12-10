@@ -53,7 +53,7 @@ description: >-
 - 落盘：`.review/decision-log.json`，结构见 `.review/decision-log.schema.json`。
 - `entries[]` **只追加**：已写入条目不得修改、删除或重排；`seq` 从 1 起严格递增且连续。
 - 每次状态转换写一条；`apply` 条目必须带 `approvedBy`、`approvalSource`、`diffHash`，且 `diffHash` 与对应 `await_confirm` 条目一致。
-- **批准必须来自人**。`approvedBy` 不得由 Agent 自行填写，`approvalSource` 只能是 `human-chat` / `human-cli` / `human-ui` / `external-ticket`。
+- **批准必须来自人**。`approvedBy` 不得由 Agent 自行填写（这是对 Agent 的纪律约束），`approvalSource` 只能是 `human-chat` / `human-cli` / `human-ui` / `external-ticket`。**边界要说清**：`human:` 前缀与来源枚举只是格式约束，CLI 没有身份认证，有权访问文件系统者可伪造批准；本门禁防的是漏批/跳批/Agent 自批，**不防伪造**，抗抵赖需配合外部锚定（见 README FAQ）。
 
 ## 4. 判定口径（硬规则）
 
@@ -133,4 +133,4 @@ description: >-
 - API 名称与参数：`skills/review/reference/api-names.md`（唯一事实来源）
 - 审批记录结构：`.review/decision-log.schema.json`
 - 规则阈值：`rules/dfm.json`、`rules/stackup.json`、`rules/supply-chain.json`
-- 测试案例：`tests/case1.md` ~ `tests/case3.md`
+- 测试案例：`tests/case1.md` ~ `tests/case4.md`（case4 为 replacePart 落盘实测）

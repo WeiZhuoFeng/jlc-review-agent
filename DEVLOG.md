@@ -535,3 +535,31 @@ lceda-pro session close --session <id> --destroy
 **最终验证**：七套全绿 schema 30 / state 28 / apply 23 / report 51 / silk 26 / cli 82 / plan 24；py_compile 通过。
 
 **仍未做（边界不变）**：直接编辑 PCB 几何/丝印/板框仍受客户端 beta 写 API 所限；演示视频待本人录、DSH 自动加载待实测。本轮无新增夸大。
+
+
+## 交接 11：DeepSeek 第二轮复核（可交付）后的契约/文档/断言打磨（2026-12-11）
+
+用户发回 DeepSeek 第二轮复核（10 张截图）。它用自研 .git 解析器还原 d8557d8..00f6289 的 14 文件/1102 行 diff，实跑七套回归与我给的数字逐个吻合，还做了变异测试（故意注入 P0-1/P1-1 回归，验证新用例真会变红）。结论「**可交付**」：P0=0，上轮 2 个 P0 实证修好、新增回归不是摆设；列 1 个 P1（建议修，非阻断）+ 9 个 P2 打磨项。本轮全部处理。
+
+**P1-1（schemaVersion 契约自相矛盾）**
+- DeepSeek 指出：schema 声明「结构不兼容变更须递增版本」，但 environment.required 把 tsMonotonic 换成 tsSkewSec 且 additionalProperties:false，对 12-11 当天用旧版落盘的日志是不兼容变更，而 schemaVersion 仍是 1.0.0。
+- 采用方案①（不改版本号）：environment.required 降为 4 个稳定字段（tty/hostname/pid/python），tsSkewSec 与 tsMonotonic(deprecated) 均列为可选且可并存。这样新旧日志都合法，无「缺 tsSkewSec/多 tsMonotonic」矛盾，向后兼容。schema description 写明理由。
+
+**P2（9 项全处理）**
+- P2-1 子命令 --help 原只发 `state.py --help`（顶层列表），init/inspect/approve/log 看不到本子命令参数 → 改为带 prefix[0]（state.py 的 init/append/check）转发；实测 inspect --help 含 target-kind、init --help 含 project-path、log/approve help 均 exit 0。
+- P2-2 README 锚定块示例 LOG 指向已完成 verify 的 case3 日志（照抄 step1 状态不符被拒）→ 改为 `$WORK/log.json` 占位 + 明确警告；P2-文档#7 同步改措辞为「必须先换第 0 步值」。
+- P2-3 SKILL.md:56 补「human: 只是格式约束、无认证、防漏批不防伪造」边界；:136 case1~case3 改 case1~case4。
+- P2-4 report.py:205 说明列原信任 diff 的 executionNote（伪造文本能与 warn 徽章并存误导审批）→ 改为按权威 mode 生成说明、绝不读 executionNote；rationale/note 仅作改版理由附加。plan_checks 加断言。
+- P2-5 report._AUTHORITATIVE_MODE 第三份能力表无一致性断言 → 加与 plan.EXECUTION 逐 op 比对断言。
+- P2-6 report_checks 样例缺失 SKIP 仍绿 → 样例已入库，改硬断言（缺失即失败）。
+- P2-7 schema_checks 未覆盖本轮 schema 变更 → 补 4 条（id 正则 {3,32}、environment.required=4 稳定字段、tsSkewSec 为 number、tsMonotonic 保留兼容）。
+- P2-8 README 路径 B 标明「init/inspect/plan/approve/log 五步无客户端可跑，check/apply/verify 需客户端」。
+- P2-9 inspect 命名澄清：只写审批链状态，真正检查是 check（并入路径 B 说明）。
+- P2-文档#1 README:548 原称 51 项 report_checks「含执行能力分区」，实际断言在 plan_checks → 更正描述。
+
+**额外自查（变异测试发现并修复）**
+- 我给 P2-4 加的一条断言 `check('当前不可自动执行' in silk_row[0])` 是**恒真断言**——该文本同时出现在徽章 label 里，reason 被篡改也会通过。变异测试（把 report 改回盲信 executionNote）暴露后，改为只取最后一个 `<td>`（说明列）断言，双向验证：变异版会变红、正常版通过。这正是 DeepSeek 反复批评的假断言类型，自查堵住。
+
+**最终验证**：七套全绿 schema 34 / state 28 / report 52 / apply 23 / silk 26 / cli 82 / plan 37；py_compile 通过；P2-4 修复经变异测试双向证明有效。
+
+**仍未做（边界不变）**：直接编辑 PCB 几何/丝印/板框仍受客户端 beta 写 API 所限；演示视频待本人录、DSH 自动加载待实测。DeepSeek 声明的评审环境限制（无 git/WSL、无 lceda-pro、CI 未在真实 Linux 跑过）如实保留。

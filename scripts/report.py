@@ -188,6 +188,15 @@ def render_changes(changes) -> str:
     if not changes:
         return '<p class="muted">未提供 diff.json，无改版方案可展示。</p>'
 
+    # 执行能力说明用权威文案按 mode 生成，**不读 diff 里的 executionNote**：
+    # diff 是明文，手工改 executionNote 可让「需手动操作」徽章旁出现
+    # 「已实测可自动落盘」的矛盾说明误导审批人（第三轮评审 P2-4）。
+    # rationale/note 是「为什么改」的理由，与执行能力无关，保留展示。
+    _AUTHORITATIVE_NOTE = {
+        "auto": "经批准后由白名单写入并复验",
+        "advisory": "仅输出建议，不写工程",
+        "manual-only": "当前不可自动执行，需在 EDA 中手动处理",
+    }
     groups = {"auto": [], "advisory": [], "manual-only": []}
     for i, ch in enumerate(changes, 1):
         groups[_execution_of(ch)].append((i, ch))
@@ -199,10 +208,13 @@ def render_changes(changes) -> str:
     out.append("<table><tr><th>#</th><th>操作</th><th>目标</th><th>执行能力</th><th>依据 / 说明</th></tr>")
     for mode in ("auto", "advisory", "manual-only"):
         cls, label = _EXEC_LABEL[mode]
+        authoritative = _AUTHORITATIVE_NOTE[mode]
         for i, ch in groups[mode]:
             target = ch.get("target") or {}
             ref = "%s: %s" % (target.get("kind", ""), target.get("ref", ""))
-            reason = ch.get("executionNote") or ch.get("rationale") or ch.get("note") or ""
+            # rationale/note 只作为「改版理由」附加，绝不让 diff 的字段覆盖权威执行能力说明。
+            why = ch.get("rationale") or ch.get("note") or ""
+            reason = authoritative + ("；理由：" + why if why else "")
             out.append("<tr><td>%d</td><td><code>%s</code></td><td>%s</td>"
                        "<td><span class=\"%s\">%s</span></td><td>%s</td></tr>" % (
                            i, esc(ch.get("op")), esc(ref.strip(": ")),

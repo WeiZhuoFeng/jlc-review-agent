@@ -178,6 +178,9 @@ python jlc-review.py log     --log <log.json>                 # 只校验审批�
 ```
 
 顺序不能乱：`init`→`inspect` 建审批链起点，`check` 产出 `inspect.json`，`plan` 要读到已落盘的 inspect 状态才生成方案。若跳过 `init`/`inspect`，`plan` 会因日志不存在或末状态不对而拒绝（exit 1）。
+
+**哪几步需客户端（无 `lceda-pro` 时）**：`init / inspect / plan / approve / log` 五步纯本地可跑（CI 即跑这五步对应的回归）；`check / apply / verify` 三步需要嘉立创客户端会话——无客户端时 `check` 返回 `status-blocked`（`precheckFailed=['doctor']`），不会产出 `inspect.json`，`plan` 随之被拒。所以"八步闭环"在有客户端环境才完整；无客户端请先跑五步纯本地链路，或直接跑下方七套回归。**另注**：`inspect` 子命令只是把 `inspect` 状态写入审批链（`state.py append`），**真正的产品检查是 `check`**，别单跑 `inspect` 就以为查过板子。
+
 > 外部审批锚定：`approve` 的 `--approval-source` 支持 `external-ticket`，配合下方「外部审批锚定」做法把哈希锚到 issue/commit；`check/plan/log` 不需要客户端，可任意环境运行。
 
 **关于 `human:` 的边界**：`approve` 只校验 `--actor` 带 `human:` 前缀（格式约束），CLI 没有身份认证——能执行命令的人都能写 `human:任意名`。本门禁防的是"漏批 / 跳批"，**不防**有权访问文件系统者伪造批准；抗抵赖需配合下方外部锚定。
@@ -189,13 +192,13 @@ git clone https://github.com/WeiZhuoFeng/jlc-review-agent.git && cd jlc-review-a
 lceda-pro open --path <你的工程>.eprj3
 lceda-pro doctor        # 期望 ok:true / connected:true / versionMatch:true
 # 具体检查命令见「审查 Skill → 运行」，按你的工程路径替换参数
-python tests/schema_checks.py .review/decision-log.schema.json   # 30 项断言
+python tests/schema_checks.py .review/decision-log.schema.json   # 34 项断言
 python tests/state_checks.py                                     # 28 项状态/门禁/环境上下文/时间戳用例
-python tests/report_checks.py                                    # 51 项报告回归断言
+python tests/report_checks.py                                    # 52 项报告回归断言
 python tests/apply_checks.py                                     # 23 项 apply 回归
 python tests/silk_checks.py                                      # 26 项 DFM-SLK 回归（无需客户端）
 python tests/cli_checks.py                                       # 82 项独立 CLI（路由/防后门/help/端到端）
-python tests/plan_checks.py                                      # 24 项执行能力标注/报告分区/防伪造回归
+python tests/plan_checks.py                                      # 37 项执行能力标注/报告分区/防伪造回归
 ```
 
 #### CI 覆盖范围（自动）与需本地客户端的环境（手动）
@@ -341,11 +344,14 @@ A：要说清边界，避免夸大：`entryHash`/`prevHash` 是无密钥 SHA-256
 
 #### 外部审批锚定：可复制的具体做法
 
-把"批准"绑到仓库外的可信载体，之后任何"改内容+重算链"都无法同时改掉锚点。注意两个不同维度：**批准来源**（approve 的 `approval-source`）与**锚定载体**（commit / 审批单），下面按时间顺序给出，可直接复制（先把前两行换成你的实际值）：
+把"批准"绑到仓库外的可信载体，之后任何"改内容+重算链"都无法同时改掉锚点。注意两个不同维度：**批准来源**（approve 的 `approval-source`）与**锚定载体**（commit / 审批单），下面按时间顺序给出。这段是模板，**必须先按注释把第 0 步的 `LOG` 和 `DH` 换成你自己工程的值**再执行——直接复制仓库样例路径会因链状态不符被拒：
 
 ```bash
 # 0) 路径变量（改成你的实际路径与 plan 输出的 diffHash）
-LOG=tests/evidence/case3/decision-log.json
+#    注意：LOG 必须是「停在 await_confirm、尚未批准」的日志；不要填仓库里
+#    tests/evidence/case3/decision-log.json——那是已走完 verify 的终态样例，
+#    拿它执行 step 1 会因「链上当前状态 verify 与 --from await_confirm 不符」被拒。
+LOG="$WORK/log.json"
 DH='sha256:把plan输出的diffHash填这里'
 
 # 1) 批准【之前】：把 $DH 原文贴到内部 issue / 审批单评论里，记下审批单链接，
@@ -490,7 +496,7 @@ node scripts/eda.js run --dir <project>.eprj3 --file export.js --pcb --save
 - [x] 工程数据路线拍板（本地 `.eprj3`）
 - [x] 仓库脚手架与记录归档
 - [x] 只读检查器（规则引擎部分，含 DFM/交付物检查）
-- [x] 改版 diff 生成与审批状态机（7 状态 + 哈希链，七套自检 30/28/51/23/26/82/24 项全通过，CI 自动跑）
+- [x] 改版 diff 生成与审批状态机（7 状态 + 哈希链，七套自检 34/28/52/23/26/82/37 项全通过，CI 自动跑）
 - [x] 写入白名单与快照/回滚骨架
 - [x] ≥3 个可运行测试案例（真实工程实跑）
 - [ ] LLM 语义审查层（需求一致性判定）
@@ -537,13 +543,13 @@ scripts/
 └── _drc_probe.js             # 客户端 DRC 探测（供 eda.js run 执行）
 tests/
 ├── case1.md ~ case4.md       # 四个可运行案例（case4 为 replacePart 实测）
-├── schema_checks.py          # 审批链 schema 结构断言（30 项）
+├── schema_checks.py          # 审批链 schema 结构断言（34 项）
 ├── state_checks.py           # 状态机/门禁/环境上下文/时间戳 28 个正反用例
-├── report_checks.py          # 报告诚信/健壮性回归（51 项，含丝印渲染与执行能力分区）
+├── report_checks.py          # 报告诚信/健壮性回归（52 项，含丝印渲染；执行能力分区断言在 plan_checks）
 ├── apply_checks.py           # apply 白名单/replacePart 回归（23 项）
 ├── silk_checks.py            # DFM-SLK 丝印检测回归（26 项，纯本地无客户端）
 ├── cli_checks.py             # 独立 CLI 路由/防后门/help/端到端（82 项）
-├── plan_checks.py            # 执行能力标注/报告分区/防伪造（24 项）
+├── plan_checks.py            # 执行能力标注/报告分区/防伪造（37 项，含报告分区三态与防 diff 伪造断言）
 └── evidence/                 # 运行证据（含成功链与各轮失败归档，JSON 文本）
 ```
 
@@ -611,13 +617,13 @@ python scripts/verify.py --log tests/evidence/decision-log.json \
 ### 自检命令
 
 ```bash
-python tests/schema_checks.py .review/decision-log.schema.json   # 约束 schema 结构（30 项断言）
+python tests/schema_checks.py .review/decision-log.schema.json   # 约束 schema 结构（34 项断言）
 python tests/state_checks.py                                     # 状态机/门禁/环境上下文/时间戳（28 项）
-python tests/report_checks.py                                    # 报告诚信/健壮性回归（51 项）
+python tests/report_checks.py                                    # 报告诚信/健壮性回归（52 项）
 python tests/apply_checks.py                                     # apply 白名单/replacePart 回归（23 项）
 python tests/silk_checks.py                                      # DFM-SLK 丝印检测回归（26 项，无需客户端）
 python tests/cli_checks.py                                       # 独立 CLI 路由/防后门/help/端到端（82 项）
-python tests/plan_checks.py                                      # 执行能力标注/报告分区/防伪造（24 项）
+python tests/plan_checks.py                                      # 执行能力标注/报告分区/防伪造（37 项）
 python -m py_compile scripts/*.py jlc-review.py                   # 脚本语法（bash/Git Bash；PowerShell 不展开 *，需逐个列出）
 ```
 

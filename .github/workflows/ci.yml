@@ -21,7 +21,7 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: schema（decision-log 结构，30 项）
+      - name: schema（decision-log 结构，34 项）
         run: python tests/schema_checks.py .review/decision-log.schema.json
 
       - name: state（状态机 + 哈希链 + 环境上下文 + 时间戳，28 项）
@@ -30,7 +30,7 @@ jobs:
       - name: apply（白名单 + replacePart + decap，23 项）
         run: python tests/apply_checks.py
 
-      - name: report（HTML 报告渲染，51 项）
+      - name: report（HTML 报告渲染，52 项）
         run: python tests/report_checks.py
 
       - name: silk（DFM-SLK 丝印压焊盘，26 项）
@@ -39,5 +39,5 @@ jobs:
       - name: cli（独立 CLI：路由/防后门/help/端到端，82 项）
         run: python tests/cli_checks.py
 
-      - name: plan（执行能力标注 + 报告分区 + 防伪造，24 项）
+      - name: plan（执行能力标注 + 报告分区 + 防伪造，37 项）
         run: python tests/plan_checks.py

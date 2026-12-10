@@ -146,8 +146,8 @@
         "environment": {
           "type": "object",
           "additionalProperties": false,
-          "description": "apply 条目的审批环境上下文。不是身份认证（CLI 无身份、字段可自行构造），仅提高伪造心理成本与事后追溯颗粒度；纳入 entryHash，篡改会破坏哈希链。历史条目无此字段属正常。",
-          "required": ["tty", "hostname", "pid", "python", "tsSkewSec"],
+          "description": "apply 条目的审批环境上下文。不是身份认证（CLI 无身份、字段可自行构造），仅提高伪造心理成本与事后追溯颗粒度；纳入 entryHash，篡改会破坏哈希链。历史条目无此字段属正常。required 只约束 4 个稳定字段；时间语义字段 tsMonotonic(旧)/tsSkewSec(新) 均可选且可并存，因为两者互为不兼容改名——若把 tsSkewSec 设为必填，12-11 当天用旧版落盘的日志会同时报『缺 tsSkewSec』与『多 tsMonotonic』，与 schemaVersion=1.0.0『不兼容变更须递增』自相矛盾。保持可选即可向后兼容，无需升版。",
+          "required": ["tty", "hostname", "pid", "python"],
           "properties": {
             "tty": {
               "type": "boolean",
@@ -171,6 +171,10 @@
             "tsSkewSec": {
               "type": ["number", "null"],
               "description": "本条时间戳相对上一条的偏移秒数（正=前进，0=同秒，null=首条或解析失败）。墙钟回拨由 state.py 门禁拒绝，不会落盘负值。"
+            },
+            "tsMonotonic": {
+              "type": "boolean",
+              "description": "[deprecated，12-11 旧版] 墙钟是否未回拨。已被 tsSkewSec 取代（恒 true 无信息量）。保留仅为兼容当天用旧版 state.py 落盘的日志；新版本不再写入此字段。"
             }
           }
         }

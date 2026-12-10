@@ -137,13 +137,19 @@ def main(argv=None) -> int:
         print(__doc__)
         return 0
 
-    # 子命令级 --help：直接转发给底层脚本的完整参数说明，且**先于**门禁检查。
-    # 否则 approve --help 会因缺 --actor/diff-hash 被 build_command 的门禁拦下而 exit 2，
-    # 用户看不到帮助（第二轮评审 P1-1）。帮助请求永远不该受审批门禁约束。
+    # 子命令级 --help：转发到**对应的底层子命令**，且**先于**门禁检查。
+    # 1) 否则 approve --help 会因缺 --actor/diff-hash 被门禁拦下 exit 2（第二轮 P1-1）。
+    # 2) init/inspect/approve/log 复用 state.py，若只发 `state.py --help` 只看到
+    #    顶层 {init,append,check} 列表，看不到本子命令的参数（第三轮 P2-1）。
+    #    prefix[0] 正好是 state.py 的子命令名（init/append/check）；无 prefix 的
+    #    check/plan/apply/verify 则直接发 `script --help`。
     want_help = any(t in ('-h', '--help') for t in argv[1:])
     if want_help and argv[0] in ROUTES:
-        script, _ = ROUTES[argv[0]]
-        cmd = [sys.executable, os.path.join(SCRIPTS, script), '--help']
+        script, prefix = ROUTES[argv[0]]
+        cmd = [sys.executable, os.path.join(SCRIPTS, script)]
+        if prefix and not prefix[0].startswith('-'):
+            cmd.append(prefix[0])  # state.py 的 init / append / check
+        cmd.append('--help')
         try:
             return subprocess.run(cmd).returncode
         except OSError as exc:

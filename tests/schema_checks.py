@@ -66,6 +66,18 @@ def main(path):
     check(set(cond['then']['required']) == {'approvedBy', 'approvalSource', 'diffHash'},
           'apply must be approved + bound')
 
+    # --- 本轮 schema 变更（第三轮评审 P2-7：schema_checks 原未覆盖这些字段） ---
+    ic = e['properties']['id']
+    check(ic['pattern'] == '^[A-Za-z0-9_-]{3,32}$',
+          'id 正则须允许 state.py 生成的 e001（4 位），不得回到 {6,32}')
+    env = e['properties']['environment']
+    check(set(env['required']) == {'tty', 'hostname', 'pid', 'python'},
+          'environment.required 只约束 4 个稳定字段，时间语义字段可选（兼容旧日志 tsMonotonic）')
+    check('number' in env['properties']['tsSkewSec']['type'],
+          'tsSkewSec 必须是 number（时间偏移秒数）')
+    check('tsMonotonic' in env['properties'],
+          'tsMonotonic 作为 deprecated 可选字段保留，旧版日志不被 additionalProperties 拒绝')
+
 
 if __name__ == '__main__':
     if len(sys.argv) != 2:
