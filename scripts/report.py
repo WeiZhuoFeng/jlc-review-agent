@@ -116,7 +116,12 @@ def render_findings(findings) -> str:
     rows = []
     for item in findings:
         if isinstance(item, dict):
-            cells = "".join("<td>%s</td>" % esc(v) for v in item.values())
+            # bool 值统一转小写，避免渲染出 <td>True</td> 这种大小写不一致的显示。
+            def norm(v):
+                if isinstance(v, bool):
+                    return "true" if v else "false"
+                return v
+            cells = "".join("<td>%s</td>" % esc(norm(v)) for v in item.values())
             head = "".join("<th>%s</th>" % esc(k) for k in item.keys())
             rows.append("<table><tr>%s</tr><tr>%s</tr></table>" % (head, cells))
         else:
@@ -143,26 +148,40 @@ def render_apply_summary(summary) -> str:
     if not summary:
         return '<p class="muted">未提供 apply-summary.json，无实测数字可展示。</p>'
     source = summary.get("sourceType") or "未提供"
+    ops = summary.get("ops") or []
+    # 是否至少有一个 op 真的带磁盘证据。deliverable.rename 这类 op 的
+    # diskChanged 为 None（apply.py 直取未落盘字段），不能让它蹭“已复核”的措辞。
+    any_disk = any(
+        (op.get("diskChanged") or op.get("schematic") or op.get("pcb"))
+        for op in ops
+    ) if isinstance(ops, list) else False
     if source == "apply-runtime":
         origin = "由 apply.py 成功后直接落盘"
-        # 只有运行时落盘的数字，才可以说“本次已按磁盘复核”——handler 在写入前
-        # 确实重新读了磁盘 sha/size。转录数字绝不能套用这句话（诚信红线）。
-        reliability = "数字取自各 op 的 diskChanged，apply 时已按磁盘 sha / size 复核。"
+        # 只有确实带了 diskChanged 的运行时数字，才可以说“本次已按磁盘复核”。
+        # 转录数字绝不能套用这句话（诚信红线）。
+        reliability = ("数字取自各 op 的 diskChanged，apply 时已按磁盘 sha / size 复核。"
+                       if any_disk else
+                       "本轮 op 未带磁盘证据（diskChanged），无可复核的落盘数字。")
     else:
         origin = "人工转录自 %s" % (summary.get("source") or "DEVLOG")
         reliability = ("<strong>本次运行未复核</strong>：这些数字是人工从 DEVLOG 转录的，"
                        "未在本轮 apply 中重新读磁盘校验；仅作历史案例展示，不作为当前工程的实测证据。")
     out = ['<div class="note">数据来源：<strong>%s</strong>（sourceType=<code>%s</code>）。%s</div>'
            % (esc(origin), esc(source), reliability)]
-    ops = summary.get("ops") or []
     if ops:
         out.append("<table><tr><th>操作</th><th>耗时</th><th>落盘前 sha</th><th>落盘后 sha</th><th>size</th></tr>")
         for op in ops:
+            if not isinstance(op, dict):
+                out.append("<tr><td colspan='5'>%s</td></tr>" % esc(op))
+                continue
             dc = op.get("diskChanged") or {}
+            if not isinstance(dc, dict):
+                dc = {}
             # 兼容两种结构：apply-runtime 的扁平 diskChanged（新版已带全套字段），
             # 与早期 DEVLOG 转录的 schematic / pcb 嵌套结构。
             # 取值顺序：显式全字段 > 嵌套 > 旧简写，避免只显示单侧绝对值。
-            nested = op.get("schematic") or op.get("pcb") or {}
+            raw_nested = op.get("schematic") or op.get("pcb") or {}
+            nested = raw_nested if isinstance(raw_nested, dict) else {}
             before = (dc.get("shaBefore") or dc.get("beforeSha") or
                       nested.get("shaBefore"))
             after = (dc.get("shaAfter") or dc.get("afterSha") or
@@ -172,6 +191,13 @@ def render_apply_summary(summary) -> str:
             if size_after is None:
                 size_after = dc.get("size")  # 旧简写 size == after
             delta = dc.get("sizeDelta") or nested.get("sizeDelta")
+            # 旧简写只有 size + sizeDelta 时，用 after - delta 还原 before，
+            # 否则只显示单值会把 “243892 → 253483” 吞成 “253483 (+9591)”。
+            if size_before is None and size_after is not None and delta:
+                try:
+                    size_before = size_after - delta
+                except (TypeError, ValueError):
+                    pass
             if size_before is not None and size_after is not None:
                 size_text = "%s → %s" % (size_before, size_after)
             else:
@@ -184,7 +210,8 @@ def render_apply_summary(summary) -> str:
                 nc_before = nested.get("noConnectBefore")
             if nc_after is None:
                 nc_after = nested.get("noConnectAfter")
-            if nc_before is not None:
+            # 只在两侧都有值时才打箭头，避免渲染出 “0→None”。
+            if nc_before is not None and nc_after is not None:
                 detail.append("NO_CONNECT %s→%s" % (nc_before, nc_after))
             out.append("<tr><td><code>%s</code></td><td>%ss</td><td><code>%s</code></td>"
                        "<td><code>%s</code></td><td>%s%s</td></tr>" % (
@@ -407,7 +434,11 @@ def build_html(inspect, diff, verify, log, pending, sources, apply_summary=None,
 
     pending_section = ["<h2>五、待人工确认</h2>", render_pending(pending)]
 
-    apply_section = ["<h2>六、实测落盘数字</h2>", render_apply_summary(apply_summary)]
+    _as = apply_summary or {}
+    # 转录数据不是“实测”——标题随来源变，避免把历史案例说成本轮实测（诚信红线）。
+    apply_title = ("六、实测落盘数字" if _as.get("sourceType") == "apply-runtime"
+                   else "六、历史案例数字（未复核）")
+    apply_section = ["<h2>%s</h2>" % apply_title, render_apply_summary(apply_summary)]
 
     timeline = ["<h2>七、审批链时间线</h2>", render_timeline(log)]
 

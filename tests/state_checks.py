@@ -15,7 +15,10 @@ PASS = 0
 
 
 def run(*args):
-    return subprocess.run([PY, STATE] + list(args), capture_output=True, text=True)
+    # 固定 encoding + errors：用户环境若设 PYTHONIOENCODING=gbk 等，默认 text=True
+    # 会按本地编码解码子进程输出而抛 UnicodeDecodeError，导致断言误判。
+    return subprocess.run([PY, STATE] + list(args), capture_output=True, text=True,
+                          encoding='utf-8', errors='replace')
 
 
 def expect_ok(label, *args):

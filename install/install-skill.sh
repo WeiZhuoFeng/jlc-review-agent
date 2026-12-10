@@ -23,9 +23,13 @@ if command -v cygpath >/dev/null 2>&1; then
     /?/*) POINTER_REPO="$(cygpath -w "$REPO")" ;;
   esac
 fi
+# cygpath -w 产出 C:\Users\... 含反斜杠，直接塞进 JSON 字符串会是非法转义
+# （如 \U）。Windows 工具同样接受正斜杠路径 C:/Users/...，且正斜杠天然是合法
+# JSON，因此统一把反斜杠转正斜杠，比转义成 \\ 更稳（不依赖 MSYS 是否自动转换）。
+JSON_REPO="${POINTER_REPO//\\//}"
 cat > "$DEST/_repo-pointer.json" <<EOF
 {
-  "repoRoot": "$POINTER_REPO",
+  "repoRoot": "$JSON_REPO",
   "note": "SKILL.md 中的所有相对路径以此 repoRoot 为基准解析；rules/scripts/schema 不随技能目录复制。"
 }
 EOF

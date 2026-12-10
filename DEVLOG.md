@@ -362,7 +362,7 @@ lceda-pro session close --session <id> --destroy
 
 ### 2.4 新增的自动化回归
 
-`tests/report_checks.py`（纯标准库）把两轮评审发现的诚信/健壮性问题固化为断言，防止后续改动退化：徽章 bool 上色、转录 vs 运行时措辞、两种 `diskChanged` 结构的 size/NC 对齐、无扩展名截图降级、`collect_pending` 三类来源。至此自检共三层：`schema_checks`(30) + `state_checks`(12) + `report_checks`。
+`tests/report_checks.py`（纯标准库）把两轮评审发现的诚信/健壮性问题固化为断言，防止后续改动退化：徽章 bool 上色、转录 vs 运行时措辞、两种 `diskChanged` 结构的 size/NC 对齐、无扩展名截图降级、`collect_pending` 三类来源。至此自检共三层：`schema_checks`(30) + `state_checks`(12) + `report_checks`（33，含第三轮新增的边界与样例防护）。
 
 ### 2.5 验证与留档
 
@@ -370,6 +370,22 @@ lceda-pro session close --session <id> --destroy
 - 报告样例：`tests/evidence/case3/report.html`。修复后转录数字明示"未复核"、改前 `passed:false` 红标 / 改后 `passed:true` 绿标、两组尺寸绝对值完整显示。
 - 闭环数字未变：SCH 352931→354339、PCB 243892→253483、verify `passed:true`、diffHash `sha256:7264ab08…`。所有尺寸数字来自 DEVLOG 转录（`transcribed-from-devlog`），非运行时落盘，报告与 README 均已如实标注。
 - 推送插曲：`f040fb7` 首次推送遇 `Empty reply`、重试 `502`，网络恢复后补推成功，本地与远端哈希一致。
+
+### 2.6 第三轮独立评审（最严重：安装脚本根本跑不起来）
+
+请另一个模型实际动手跑全套验证 + 独立评审，挑出 9 项，逐条核实后全修：
+
+1. **一键安装脚本在 Windows PowerShell 5.1 上语法崩溃**（最严重）：两个 `.ps1` 是无 BOM UTF-8 + 中文注释，5.1 按 ANSI(GBK) 解码导致字节错乱。用 5.1 解析器实测 `install.ps1` 5 处错误、`install-skill.ps1` 1 处错误。修：两个文件改为 UTF-8 with BOM → 复验 0/0 错误。注意脚本自身要 BOM、写出的 `env.json` 必须无 BOM（Python 读 BOM 会崩），两者不矛盾。
+2. **`install-skill.sh` 写坏 `_repo-pointer.json`**：heredoc 把 `cygpath -w` 出的 `C:\...` 原样塞进 JSON，反斜杠是非法转义（`json.loads` 报 Invalid escape）。修：统一把 `\` 转正斜杠（Windows 工具同样接受），天然合法 JSON。
+3. **样例报告 `report.html` 仍是旧的大写 `passed:True`**：上一轮只改了脚本、重新生成时输出到临时目录，忘了覆盖仓库样例。修：重生成样例 + 在 `report_checks.py` 加"样例无大写 passed"断言，防再次漂移。
+4. **`apply.py` pre-try 失败不清旧 summary**：diffHash 不一致、白名单拒绝都在 `try` 之前 `SystemExit`，不清理上一轮成功数字，报告会误读为实测。修：抽出 helper，这些路径也清理。注：`load_last_apply`（状态/批准字段不对）与快照已存在属"拒绝执行"而非"执行失败"，保留历史证据是合理的，未改。
+5. **`report.py` 四处边界与措辞**：旧简写 size+sizeDelta 还原 sizeBefore（否则吞掉 243892）；NC 单侧不打 `0→None` 箭头；nested 非 dict 加兜底防 AttributeError；转录数据标题从"实测落盘数字"改为"历史案例数字（未复核）"；无 diskChanged 的 op 不蹭"已按磁盘复核"。
+6. **测试自身 bug**：`test_html_has_all_sections` 把 apply_summary 传到了 `sources` 位置（位置参数错位），旧标题固定时没暴露。改用关键字参数；顺带新增边界断言，报告回归 25 → 33 项。
+7. README 断言数 25 四处同步到 33；py_compile 命令补 bash/Git Bash 说明（PowerShell 不展开 `*`）。
+8. `tests/state_checks.py` 的 `subprocess.run(text=True)` 固定 `encoding='utf-8', errors='replace'`，避免用户环境编码变量导致误判。
+9. 评审环境限制（无 git/bash、/tmp 只读、沙箱 0700、PowerShell 通配符）均与代码无关，未采纳为代码问题。
+
+第三轮经验：让评审模型**实际动手跑**比只读代码有效得多——前两轮只读挑出诚信问题，这轮实际执行挑出了"安装脚本在目标平台根本无法解析"这种致命但静态阅读发现不了的问题。
 
 
 

@@ -1,4 +1,4 @@
-# 把审查 Skill 复制到 WorkBuddy 用户级技能目录（Windows）
+﻿# 把审查 Skill 复制到 WorkBuddy 用户级技能目录（Windows）
 # 用法：powershell -ExecutionPolicy Bypass -File install\install-skill.ps1
 # 说明：DSH 是否有启动自动扫描机制尚未确认；此脚本解决 WorkBuddy 侧的自动加载，
 #       并生成一段 DSH 启动提示词供新窗口粘贴（避免每次口述）。

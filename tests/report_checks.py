@@ -36,12 +36,19 @@ def test_badge_bool():
 
 def test_reliability_wording():
     """第二轮评审 #1：转录数字不得声称已按磁盘复核（诚信红线）。"""
-    runtime = {'sourceType': 'apply-runtime', 'ops': []}
+    runtime = {'sourceType': 'apply-runtime', 'ops': [
+        {'op': 'sch.setNoConnect', 'diskChanged': {
+            'shaBefore': 'a', 'shaAfter': 'b',
+            'sizeBefore': 1, 'sizeAfter': 2}}]}
+    no_disk = {'sourceType': 'apply-runtime', 'ops': [
+        {'op': 'deliverable.rename'}]}
     transcribed = {'sourceType': 'transcribed-from-devlog',
                    'source': 'DEVLOG.md', 'ops': []}
     h_run = r.render_apply_summary(runtime)
+    h_no = r.render_apply_summary(no_disk)
     h_trans = r.render_apply_summary(transcribed)
-    check('已按磁盘' in h_run, 'apply-runtime 应声明已按磁盘复核')
+    check('已按磁盘' in h_run, 'apply-runtime 有 diskChanged 应声明已按磁盘复核')
+    check('未带磁盘证据' in h_no, '无 diskChanged 的 op 不得蹭“已按磁盘复核”')
     check('本次运行未复核' in h_trans, 'transcribed 必须声明本次运行未复核')
     check('已按磁盘' not in h_trans, 'transcribed 绝不能出现已按磁盘复核的假断言')
 
@@ -125,12 +132,46 @@ def test_html_has_all_sections():
     """报告必须包含八个区块，缺一即为退化。"""
     h = r.build_html(
         {'clientDrc': {}, 'localDrc': {}, 'deliverables': {'findings': []}},
-        {'changes': []}, {}, {}, [],
-        {'sourceType': 'apply-runtime', 'ops': []},
+        {'changes': []}, {}, {}, [], [],
+        apply_summary={'sourceType': 'apply-runtime', 'ops': []},
     )
     for section in ('一、总览', '二、发现的问题', '三、改版方案', '四、改后复验',
                     '五、待人工确认', '六、实测落盘数字', '七、审批链时间线'):
         check(section in h, '报告缺少区块：%s' % section)
+
+
+def test_edge_cases():
+    """第三轮评审：旧简写还原、NC 单侧、nested 非 dict 三处边界。"""
+    # 旧简写 size + sizeDelta 应还原出 sizeBefore
+    s = {'sourceType': 'transcribed-from-devlog', 'source': 'x', 'ops': [
+        {'op': 'pcb.importChanges',
+         'diskChanged': {'size': 253483, 'sizeDelta': 9591}}]}
+    check('243892 → 253483' in r.render_apply_summary(s),
+          '旧简写 size+sizeDelta 应还原 243892 → 253483')
+    # NC 只有单侧时不得渲染 0→None
+    s2 = {'sourceType': 'apply-runtime', 'ops': [
+        {'op': 'x', 'diskChanged': {'noConnectBefore': 0, 'noConnectAfter': None}}]}
+    check('0→None' not in r.render_apply_summary(s2), 'NC 单侧不得渲染箭头')
+    # nested 是非 dict 时不得抛 AttributeError
+    s3 = {'sourceType': 'apply-runtime', 'ops': [
+        {'op': 'x', 'schematic': 'bad'}]}
+    try:
+        r.render_apply_summary(s3)
+        ok = True
+    except Exception:
+        ok = False
+    check(ok, 'nested 非 dict 不得崩溃')
+
+
+def test_sample_report_no_uppercase_bool():
+    """仓库样例 report.html 不得残留大写 passed:True/False（评审发现曾漂移）。"""
+    sample = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                          'evidence', 'case3', 'report.html')
+    if not os.path.isfile(sample):
+        return  # 样例未生成时跳过，不硬失败
+    html = open(sample, encoding='utf-8').read()
+    check('passed:True' not in html, '样例报告残留 passed:True')
+    check('passed:False' not in html, '样例报告残留 passed:False')
 
 
 def main():
@@ -141,6 +182,8 @@ def main():
     test_compare_no_extension()
     test_collect_pending_sources()
     test_html_has_all_sections()
+    test_edge_cases()
+    test_sample_report_no_uppercase_bool()
     print('REPORT CHECKS PASSED (%d checks)' % CHECKS)
 
 

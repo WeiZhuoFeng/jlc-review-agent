@@ -68,6 +68,8 @@ bash install/install.sh
 
 脚本**只探测标准路径，不写死任何机器绝对路径**；自定义安装位置用环境变量 `LCEDA_PRO_DIR`、`NODE_EXE_DIR` 补充。脚本**不安装 lceda-pro 客户端**（GUI 授权无法脚本化，必须你先装好并登录）。
 
+> 两个 `.ps1` 均为 **UTF-8 with BOM** 编码（含中文注释），需 **PowerShell 5.1+**；若另存为无 BOM，5.1 会按 ANSI(GBK) 解码导致语法错误。脚本写出的 `env.json` 反过来是**无 BOM UTF-8**（Python `json.load` 读 BOM 会崩），两者不矛盾。
+
 ### 第一层：依赖与官方 Skill
 
 手工步骤（脚本跑过后可跳过）：
@@ -164,7 +166,7 @@ lceda-pro doctor        # 期望 ok:true / connected:true / versionMatch:true
 # 具体检查命令见「审查 Skill → 运行」，按你的工程路径替换参数
 python tests/schema_checks.py .review/decision-log.schema.json   # 30 项断言
 python tests/state_checks.py                                     # 12 项状态用例
-python tests/report_checks.py                                    # 25 项报告回归断言
+python tests/report_checks.py                                    # 33 项报告回归断言
 ```
 
 ### 两个必读说明
@@ -332,7 +334,7 @@ node scripts/eda.js run --dir <project>.eprj3 --file export.js --pcb --save
 - [x] 工程数据路线拍板（本地 `.eprj3`）
 - [x] 仓库脚手架与记录归档
 - [x] 只读检查器（规则引擎部分，含 DFM/交付物检查）
-- [x] 改版 diff 生成与审批状态机（7 状态 + 哈希链，30/12/25 项自检通过）
+- [x] 改版 diff 生成与审批状态机（7 状态 + 哈希链，30/12/33 项自检通过）
 - [x] 写入白名单与快照/回滚骨架
 - [x] ≥3 个可运行测试案例（真实工程实跑）
 - [ ] LLM 语义审查层（需求一致性判定）
@@ -379,7 +381,7 @@ tests/
 ├── case1.md ~ case3.md       # 三个可运行案例
 ├── schema_checks.py          # 审批链 schema 结构断言（30 项）
 ├── state_checks.py           # 状态机 12 个正反用例
-├── report_checks.py          # 报告诚信/健壮性回归（25 项）
+├── report_checks.py          # 报告诚信/健壮性回归（33 项）
 └── evidence/                 # 运行证据（含成功链与各轮失败归档，JSON 文本）
 ```
 
@@ -449,8 +451,8 @@ python scripts/verify.py --log tests/evidence/decision-log.json \
 ```bash
 python tests/schema_checks.py .review/decision-log.schema.json   # 约束 schema 结构（30 项断言）
 python tests/state_checks.py                                     # 状态机正反用例（12 项）
-python tests/report_checks.py                                    # 报告诚信/健壮性回归（25 项）
-python -m py_compile scripts/*.py                                # 脚本语法
+python tests/report_checks.py                                    # 报告诚信/健壮性回归（33 项）
+python -m py_compile scripts/*.py                                # 脚本语法（bash/Git Bash；PowerShell 不展开 *，需 python -m py_compile scripts\apply.py scripts\report.py ...）
 ```
 
 `tests/schema_checks.py` 校验 `.review/decision-log.schema.json` 的关键约定：7 状态白名单、`rejected → plan`、`apply` 必带批准、`ts` 带时区、路径为仓库相对、`entryHash`/`prevHash` 哈希链。改动 schema 后应先跑它。

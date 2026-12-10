@@ -1,4 +1,4 @@
-# 一键安装（Windows / PowerShell）
+﻿# 一键安装（Windows / PowerShell）
 # 用法：在仓库目录里执行  powershell -ExecutionPolicy Bypass -File install\install.ps1
 # 做什么：探测 node 与 lceda-pro 绝对路径 → 下载两个嘉立创官方 Skill → doctor 自检 → 生成 env.json
 # 不做什么：不装 lceda-pro 客户端（必须用户自己安装并登录，GUI 授权无法脚本化）、不改工程、不写 registry。

@@ -476,6 +476,22 @@ def main(argv=None) -> int:
                         '失败路径不写，保持 aborted 语义')
     args = p.parse_args(argv)
 
+    # 清理上一轮成功残留的 summary：同一 case 重跑失败时，旧的成功数字
+    # 若留在原路径，会被 report.py 当作本轮实测读取（假成功）。
+    # 所有“已定位到 summary 路径后”的失败路径都必须调用它——不只是 try/except，
+    # diffHash 校验、白名单校验、快照冲突等 pre-try 失败也要清。
+    def drop_stale_summary() -> bool:
+        if not args.summary:
+            return False
+        stale = os.path.abspath(args.summary)
+        if not os.path.isfile(stale):
+            return False
+        try:
+            os.remove(stale)
+            return True
+        except OSError:
+            return False
+
     # 拒绝任何形式的跳过参数（防未来误加）
     forbidden = {'--force', '--yes', '--skip-approve', '--no-verify'}
     hit = [a for a in (argv if argv is not None else sys.argv[1:]) if a.split('=')[0] in forbidden]
@@ -488,13 +504,15 @@ def main(argv=None) -> int:
         diff = json.load(f)
     recomputed = state.diff_hash(diff['changes'])
     if recomputed != entry['diffHash']:
+        drop_stale_summary()
         raise SystemExit('diffHash 不一致：落盘批准=%s 当前 diff=%s（方案被改动）'
-                         % (entry['diffHash'], recomputed))
+                         '；已清理旧 summary' % (entry['diffHash'], recomputed))
 
     # 执行前先校验全部 op 都在白名单
     for change in diff['changes']:
         if change['op'] not in ALLOWED_OPS:
-            raise SystemExit('操作不在白名单内，拒绝执行：%s' % change['op'])
+            drop_stale_summary()
+            raise SystemExit('操作不在白名单内，拒绝执行：%s；已清理旧 summary' % change['op'])
 
     project_dir = os.path.abspath(args.project)
     snapshot_dir = os.path.abspath(args.snapshot)
@@ -514,18 +532,8 @@ def main(argv=None) -> int:
                              ensure_ascii=False), flush=True)
     except Exception as exc:  # noqa: BLE001
         rollback(project_dir, snapshot_dir)
-        # 清理上一轮成功残留的 summary：同一 case 重跑失败时，旧的成功数字
-        # 若留在原路径，会被 report.py 当作本轮实测读取（假成功）。失败即移除。
         # summaryRemoved 反映“是否真的删了”，不是“是否传了 --summary”。
-        summary_removed = False
-        if args.summary:
-            stale = os.path.abspath(args.summary)
-            if os.path.isfile(stale):
-                try:
-                    os.remove(stale)
-                    summary_removed = True
-                except OSError:
-                    pass
+        summary_removed = drop_stale_summary()
         state.main(['append', '--log', args.log, '--schema', args.schema,
                     '--state', 'aborted', '--from', 'apply', '--actor', args.actor,
                     '--target-kind', 'project', '--target-ref', os.path.basename(project_dir),
