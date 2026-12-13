@@ -1,0 +1,41 @@
+{
+  "stage": "pcb-op-unlock-e2e",
+  "date": "2026-12-14",
+  "client": "lceda-pro 4.1.128.eafc08c8 (doctor ok/connected/versionMatch=true)",
+  "method": "临时副本 examples/li-ion-555-breathing.eprj3；直接调用 apply.py 的三个 handler（不经审批门禁）；每次以 sha256+size 判落盘",
+  "beforeSilkViolations": 1,
+  "afterSilkViolations": 0,
+  "ops": [
+    {
+      "op": "pcb.silkAvoid",
+      "params": {},
+      "status": "applied",
+      "beforeViolations": 1,
+      "afterViolations": 0,
+      "shift": {"silkId": "e1", "footprintUuid": "b157e921d148c061", "dx": 18.0, "dy": 0.0,
+                "pathBefore": [-19.69, -19.69, "L", -19.69, 19.69],
+                "pathAfter": [-1.69, -19.69, "L", -1.69, 19.69]},
+      "diskChanged": {"pcb": "PCB1.epcb2", "shaBefore": "d096c5e79bb4", "shaAfter": "33159833dced",
+                      "sizeBefore": 243892, "sizeAfter": 243890, "sizeDelta": -2}
+    },
+    {
+      "op": "pcb.edgeFit",
+      "params": {"primitiveId": "06bf6d5071462681", "polygon": ["R", 0, 1500, 2500, 1500, 0, 0], "lineWidth": 12},
+      "diskChanged": {"shaBefore": "33159833dced", "shaAfter": "c73b579f8e69",
+                      "sizeBefore": 243890, "sizeAfter": 243903, "sizeDelta": 13,
+                      "primitiveId": "06bf6d5071462681",
+                      "polygonAfter": ["R", 0, 1500, 2500, 1500, 0, 0], "lineWidthAfter": 12}
+    },
+    {
+      "op": "pcb.keepout",
+      "params": {"mode": "create", "layer": 1, "polygon": ["R", 3000, 3000, 500, 300, 0, 0],
+                 "ruleType": [2, 5], "regionName": "JLC_KEEPOUT_E2E", "lineWidth": 10,
+                 "primitiveLock": false},
+      "diskChanged": {"shaBefore": "c73b579f8e69", "shaAfter": "5bf1c570dff5",
+                      "sizeBefore": 243903, "sizeAfter": 244146, "sizeDelta": 243,
+                      "mode": "create", "primitiveId": "f7967e959dcf849e",
+                      "layer": 1, "ruleType": [2, 5]}
+    }
+  ],
+  "allThreeOk": true
+}

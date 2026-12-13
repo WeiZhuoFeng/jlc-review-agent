@@ -539,6 +539,174 @@ return { pcbUuid: pcbs[0].uuid, imported: imported, saved: saved,
 
 
 # --------------------------------------------------------------------------
+# op：PCB 局部改版（2026-12-14 解锁，三条路径的落盘判据各自独立）
+# --------------------------------------------------------------------------
+_PCB_DOC_OPEN_JS = """
+await eda.dmt_Project.waitForReady(undefined, 60000);
+let pcbs = [];
+for (let i = 0; i < 120; i++) {
+  pcbs = (await eda.dmt_Pcb.getAllPcbsInfo()) || [];
+  if (pcbs.length) break;
+  await new Promise(function (r) { setTimeout(r, 500); });
+}
+if (!pcbs.length) throw new Error('PCB_NOT_FOUND_AFTER_POLL');
+const tabId = await eda.dmt_EditorControl.openDocument(pcbs[0].uuid);
+if (!tabId) throw new Error('OPEN_PCB_FAILED');
+if (!(await eda.dmt_EditorControl.waitForDocumentReady(tabId, 60000)))
+  throw new Error('PCB_DOC_NOT_READY');
+"""
+
+
+def _pcb_disk_evidence(before: dict, after: dict, extra: dict) -> dict:
+    """PCB op 的落盘证据：只认 sha256+size 变化，不认 API 返回值。"""
+    if not after or after['sha256'] == before['sha256']:
+        raise RuntimeError('PCB 改版未落盘：SHA-256 未变（%s）' % before['sha256'][:12])
+    ev = {
+        'shaBefore': before['sha256'][:12], 'shaAfter': after['sha256'][:12],
+        'sizeBefore': before['size'], 'sizeAfter': after['size'],
+        'sizeDelta': after['size'] - before['size'],
+        'beforeSha': before['sha256'][:12], 'afterSha': after['sha256'][:12],
+    }
+    ev.update(extra)
+    return {'diskChanged': ev}
+
+
+def _op_silk_avoid(ctx, change: dict) -> dict:
+    """pcb.silkAvoid：本地确定性避让封装内丝印，必须用 pcb_silk.detect 复检。
+
+    不经过客户端会话（实测画布级图元 API 管不到封装内 POLY），执行期间不应有客户端
+    打开同一工程。无违规时返回 no-violations 且不写文件，不制造无意义落盘。
+    """
+    import silk_avoid  # 局部导入：只在命中该 op 时加载
+    p = change.get('params') or {}
+    res = silk_avoid.apply_silk_avoid(
+        ctx.project_dir, pcb_file=p.get('pcbFile'),
+        margin=float(p.get('margin', 2.0)),
+        max_shift=float(p.get('maxShift', 400.0)))
+    if res['status'] in ('no-violations', 'not-applicable', 'no-change'):
+        return res
+    if not res.get('diskChanged'):
+        raise RuntimeError('pcb.silkAvoid 无落盘证据：%r' % res.get('status'))
+    if res['afterViolations'] >= res['beforeViolations']:
+        raise RuntimeError('pcb.silkAvoid 复检未通过：%d → %d'
+                           % (res['beforeViolations'], res['afterViolations']))
+    return res
+
+
+def _op_edge_fit(ctx, change: dict) -> dict:
+    """pcb.edgeFit：改板框折线（层 11）的 polygon，参数驱动、非自动算法。"""
+    p = change.get('params') or {}
+    pid, poly, lw = p.get('primitiveId'), p.get('polygon'), p.get('lineWidth')
+    if not pid or not isinstance(poly, list):
+        raise ValueError('pcb.edgeFit 需要 params.primitiveId 与 params.polygon'
+                         '（pcb_MathPolygon.createPolygon 的参数数组）')
+    js = """
+const ID = %s;
+const POLY = %s;
+const LW = %s;
+%s
+const before = await eda.pcb_PrimitivePolyline.get(ID);
+if (!before) throw new Error('EDGE_FIT_TARGET_NOT_FOUND: ' + ID);
+const prop = { polygon: eda.pcb_MathPolygon.createPolygon(POLY) };
+if (LW !== null) prop.lineWidth = LW;
+const mod = await eda.pcb_PrimitivePolyline.modify(ID, prop);
+if (!mod) throw new Error('EDGE_FIT_MODIFY_FAILED');
+const after = await eda.pcb_PrimitivePolyline.get(ID);
+if (!after) throw new Error('EDGE_FIT_GET_FAILED');
+const saved = await eda.pcb_Document.save();
+const consistent = await eda.sch_Document.waitForAllDocsConsistent({ timeoutMs: 60000 });
+return { primitiveId: ID, beforeSource: before.getState_Polygon().getSource(),
+         afterSource: after.getState_Polygon().getSource(),
+         lineWidth: after.getState_LineWidth(), saved: saved, consistent: consistent };
+""" % (json.dumps(str(pid)), json.dumps(poly), json.dumps(lw), _PCB_DOC_OPEN_JS)
+
+    pcb_path = _find_first(ctx.project_dir, 'pcb', '.epcb2')
+    if not pcb_path:
+        raise RuntimeError('找不到 PCB 源文件（pcb/**/*.epcb2）')
+    before = _file_state(pcb_path)
+    value = _run_in_eda_session(ctx, js, watch=[(pcb_path, before)])
+    if not value or value.get('saved') is not True:
+        raise RuntimeError('pcb.edgeFit 未保存：%r' % (value or {}).get('saved'))
+    if not (value.get('consistent') or {}).get('ok'):
+        raise RuntimeError('pcb.edgeFit 一致性等待未通过：%r' % value.get('consistent'))
+    got = [str(x) for x in (value.get('afterSource') or [])]
+    want = [str(x) for x in poly]
+    if got != want:
+        raise RuntimeError('pcb.edgeFit 读回 polygon 与期望不一致：%r != %r' % (got, want))
+    return _pcb_disk_evidence(before, _file_state(pcb_path),
+                              {'primitiveId': str(pid), 'polygonAfter': value['afterSource'],
+                               'lineWidthAfter': value.get('lineWidth')})
+
+
+def _op_keepout(ctx, change: dict) -> dict:
+    """pcb.keepout：创建/修改禁止区域（pcb_PrimitiveRegion），参数驱动。"""
+    p = change.get('params') or {}
+    mode = p.get('mode', 'create')
+    if mode not in ('create', 'modify'):
+        raise ValueError('pcb.keepout 的 params.mode 只能是 create|modify')
+    if mode == 'modify' and not p.get('primitiveId'):
+        raise ValueError('pcb.keepout modify 需要 params.primitiveId')
+    if mode == 'create':
+        if not isinstance(p.get('polygon'), list) or p.get('layer') is None:
+            raise ValueError('pcb.keepout create 需要 params.layer 与 params.polygon')
+    js = """
+const MODE = %s;
+const ID = %s;
+const LAYER = %s;
+const POLYGON = %s;
+const RULETYPE = %s;
+const REGIONNAME = %s;
+const LINEWIDTH = %s;
+const LOCK = %s;
+%s
+let id = ID, result;
+if (MODE === 'create') {
+  const poly = eda.pcb_MathPolygon.createPolygon(POLYGON);
+  const r = await eda.pcb_PrimitiveRegion.create(
+      LAYER, poly, RULETYPE, REGIONNAME, LINEWIDTH, LOCK);
+  if (!r) throw new Error('KEEPOUT_CREATE_FAILED');
+  id = String(r.getState_PrimitiveId());
+} else {
+  const prop = {};
+  if (LAYER !== null) prop.layer = LAYER;
+  if (POLYGON !== null) prop.polygon = eda.pcb_MathPolygon.createPolygon(POLYGON);
+  if (RULETYPE !== null) prop.ruleType = RULETYPE;
+  if (REGIONNAME !== null) prop.regionName = REGIONNAME;
+  if (LINEWIDTH !== null) prop.lineWidth = LINEWIDTH;
+  if (LOCK !== null) prop.primitiveLock = LOCK;
+  const r = await eda.pcb_PrimitiveRegion.modify(ID, prop);
+  if (!r) throw new Error('KEEPOUT_MODIFY_FAILED');
+}
+const got = await eda.pcb_PrimitiveRegion.get(id);
+if (!got) throw new Error('KEEPOUT_GET_FAILED: ' + id);
+const saved = await eda.pcb_Document.save();
+const consistent = await eda.sch_Document.waitForAllDocsConsistent({ timeoutMs: 60000 });
+return { mode: MODE, primitiveId: id, layer: got.getState_Layer(),
+         ruleType: got.getState_RuleType(), saved: saved, consistent: consistent };
+""" % (json.dumps(mode), json.dumps(str(p.get('primitiveId') or '')),
+       json.dumps(p.get('layer')), json.dumps(p.get('polygon')),
+       json.dumps(p.get('ruleType')), json.dumps(p.get('regionName')),
+       json.dumps(p.get('lineWidth')), json.dumps(p.get('primitiveLock')),
+       _PCB_DOC_OPEN_JS)
+
+    pcb_path = _find_first(ctx.project_dir, 'pcb', '.epcb2')
+    if not pcb_path:
+        raise RuntimeError('找不到 PCB 源文件（pcb/**/*.epcb2）')
+    before = _file_state(pcb_path)
+    value = _run_in_eda_session(ctx, js, watch=[(pcb_path, before)])
+    if not value or value.get('saved') is not True:
+        raise RuntimeError('pcb.keepout 未保存：%r' % (value or {}).get('saved'))
+    if not (value.get('consistent') or {}).get('ok'):
+        raise RuntimeError('pcb.keepout 一致性等待未通过：%r' % value.get('consistent'))
+    if not value.get('primitiveId'):
+        raise RuntimeError('pcb.keepout 未返回 primitiveId')
+    return _pcb_disk_evidence(before, _file_state(pcb_path),
+                              {'mode': mode, 'primitiveId': value['primitiveId'],
+                               'layer': value.get('layer'),
+                               'ruleType': value.get('ruleType')})
+
+
+# --------------------------------------------------------------------------
 # 占位 op
 # --------------------------------------------------------------------------
 def _not_implemented(op: str):
@@ -557,9 +725,9 @@ ALLOWED_OPS = {
     'sch.addDecap': _not_implemented('sch.addDecap'),
     'sch.fixNetLabel': _not_implemented('sch.fixNetLabel'),
     'pcb.importChanges': _op_import_changes,
-    'pcb.silkAvoid': _not_implemented('pcb.silkAvoid'),
-    'pcb.edgeFit': _not_implemented('pcb.edgeFit'),
-    'pcb.keepout': _not_implemented('pcb.keepout'),
+    'pcb.silkAvoid': _op_silk_avoid,
+    'pcb.edgeFit': _op_edge_fit,
+    'pcb.keepout': _op_keepout,
     'deliverable.rename': _op_rename,
 }
 

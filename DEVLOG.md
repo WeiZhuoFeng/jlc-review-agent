@@ -654,3 +654,30 @@ lceda-pro session close --session <id> --destroy
 **不夸大的边界**：只测了文本图元这一条链路；线/圆弧/板框/keepout/填充等图元 API、三个 op 实际需要的 API 组合、跨会话持久性、GUI 交互路径、其他 bridge 版本均未测。结论限定于本机 4.1.128。三个 op 仍是占位，要解锁属于新一轮工作（白名单 + EXECUTION + 回归 + 文档），本轮未动。
 
 **仍未做**：视频、DSH 新窗口实测、供应链真实快照、P1 字节级恢复与视觉对照、三项 PCB 自动 op 的实装与解锁（需另行授权）。beta 写 API 复测已完成并归档。
+
+---
+
+## 交接 16：用户授权「解锁」后实装三个 PCB op（2026-12-14 00:28–00:40）
+
+**授权**：用户回复「解锁」。本轮把 `pcb.silkAvoid / pcb.edgeFit / pcb.keepout` 从占位改成真实可写，`plan.EXECUTION` 与 `report._AUTHORITATIVE_MODE` 同步升为 auto，`apply.ALLOWED_OPS` 换成真实 handler。历史交接 15 里「三个 op 仍是占位、本轮未动」是当时的状态，由本条更新，**历史条目保留不改**。
+
+**先摸前提，再写代码**：用 `doc api` 查签名并在临时副本上跑了三段 probe（`tests/evidence/pcb-ops-unlock-2026-12-14/`）——
+- `pcb_PrimitiveLine.getAll()` 133 条只有层 1/2 铜导线，`create('',3,...)` 在丝印层报错；该类不承载丝印/板框。
+- `pcb_PrimitivePolyline.getAll()` 恰好 1 条、**层 11 板框**，`polygon=["R",0,1500,2400,1500,0,0]`，modify(lineWidth) 与 get 读回一致 → `edgeFit` 走这里。
+- `pcb_PrimitiveRegion` 的 create/modify/get/getAll 全通 → `keepout` 走这里。
+- 坑：`getAll('',3)` / `getAll('',11)` 过滤参数返回 0（不带参数反而能拿到层 11 那条），**不能依赖层过滤参数**；`region.get()` 不返回 regionName，不拿它当判据。
+- 封装内丝印 POLY（FOOTPRINT 块内 `id=e1, layerId=3`）不暴露为任何画布级图元 → `silkAvoid` 无法用 beta 写 API，改走本地确定性文本修复。
+
+**三条实装路径（方式不同，已如实写入 README/SKILL）**
+1. `scripts/silk_avoid.py`（新）：`pcb_silk.detect()` 找违规 → 4 轴向 × 递增步长的有限候选搜索 → 只替换目标行 `"path":[...]`（最小 diff）→ **复跑 detect 要求违规数下降**；含 ARC 段保守跳过、无解直接报错、无违规不写文件。落盘判据 sha256 变化 + 业务复检，双重。
+2. `apply._op_edge_fit`：`pcb_PrimitivePolyline.modify(id,{polygon: createPolygon(...)})` → get 读回 polygon 与期望一致 → `pcb_Document.save()` → `waitForAllDocsConsistent`；watch `.epcb2` 落盘 + sha/size 判据。
+3. `apply._op_keepout`：`pcb_PrimitiveRegion.create/modify` → get → save → 一致性等待，返回 primitiveId/layer/ruleType，同一套落盘判据。
+   两者**参数驱动、不含自动算法**（目标 polygon/layer/ruleType 由方案给出）；`silkAvoid` 是唯一自动算平移量的 op，且执行期间不应有客户端会话打开同一工程。
+
+**端到端**（`e2e-results.json`，干净副本上依次跑三个 handler）：丝印违规 1→0、x 平移 +18、sha `d096c5e7…`→`3315983…`（size -2）；板框宽 2400→2500、lineWidth 10→12、sha→`c73b579…`（+13）；创建层 1 规则 [2,5] 禁布区、返回 `primitiveId=f7967e959dcf849e`、sha→`5bf1c570…`（+243）。三次 sha 均真实变化，客户端全程未崩。
+
+**回归与防造假**：新增 `tests/pcb_ops_checks.py`（59 项，CI 第 9 套 / selftest 第 9 套），覆盖最小 diff、幂等、ARC/无解保守边界、参数校验、三表一致性（plan/report/白名单），以及用 fake 会话证明「API 返回 saved=true 但磁盘没变」时两个客户端 op 都必须报错；变异测试把落盘判据改成恒真后 3 项变红，确认断言有判别力。`plan_checks` 42→61 项（防伪造主体改用仍为 manual-only 的 `sch.fixNetLabel`，并新增反向降级伪造断言，避免恒真）。
+
+**同步**：README 能力矩阵/判定维度表/排期口径/文件树/自检命令/CI 覆盖/路线图/FAQ/已知限制全部纠偏为 7 个 auto、仅 `sch.fixNetLabel` 占位；`SKILL.md` 允许范围段改写；CI 与 selftest 加第 9 套；计数改为 `34/28/66/23/46/87/61/50/59`。
+
+**仍未做（边界不变）**：视频、DSH 新窗口实测、供应链真实快照、P1 字节级恢复与视觉对照；`edgeFit`/`keepout` 的自动贴合/区域决策算法；其他 bridge 版本、GUI 交互路径、跨会话持久性验证。

@@ -221,9 +221,9 @@ _AUTHORITATIVE_MODE = {
     "deliverable.rename": "auto",
     "sch.addDecap": "advisory",
     "sch.fixNetLabel": "manual-only",
-    "pcb.silkAvoid": "manual-only",
-    "pcb.edgeFit": "manual-only",
-    "pcb.keepout": "manual-only",
+    "pcb.silkAvoid": "auto",
+    "pcb.edgeFit": "auto",
+    "pcb.keepout": "auto",
 }
 
 

@@ -50,12 +50,12 @@ EXECUTION = {
                      '只出放置建议与安全手动清单，不改工程；需手动加电容并修复与 PCB 的 Unique ID 关联'),
     'sch.fixNetLabel': ('manual-only', False,
                        '当前不可自动执行，需在 EDA 中手动改网络标签并核对跨页引用'),
-    'pcb.silkAvoid': ('manual-only', False,
-                      '当前不可自动执行（op 未实装；beta 文本图元 API 已复测可用但未开放白名单），需手动调整丝印'),
-    'pcb.edgeFit': ('manual-only', False,
-                    '当前不可自动执行（op 未实装；beta 文本图元 API 已复测可用但未开放白名单），需手动调整板框'),
-    'pcb.keepout': ('manual-only', False,
-                    '当前不可自动执行（op 未实装；beta 文本图元 API 已复测可用但未开放白名单），需手动调整 keepout'),
+    'pcb.silkAvoid': ('auto', True,
+                      '可自动落盘（本地确定性避让封装内丝印 POLY；以 pcb_silk 复检违规数下降为准）'),
+    'pcb.edgeFit': ('auto', True,
+                    '可自动落盘（参数驱动改板框折线 polygon，须显式 save，以磁盘 sha/size 为准）'),
+    'pcb.keepout': ('auto', True,
+                    '可自动落盘（参数驱动创建/修改禁止区域，须显式 save，以磁盘 sha/size 为准）'),
 }
 
 

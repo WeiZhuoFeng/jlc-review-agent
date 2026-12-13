@@ -88,7 +88,7 @@ description: >-
 **允许**（原理图级）：换料、补上拉/去耦、修网络标签、位号规范化、打 No-Connect 标记。
 **允许**（PCB 局部）：DRC 清零、丝印避让、板框贴合、keepout 调整。
 
-> **可执行范围以能力矩阵为准**：`sch.addDecap` 只输出建议与安全手动清单，不调用 `add`（会改 Unique ID、破坏与 PCB 关联）；丝印避让/板框贴合/keepout 当前为占位，走到会拒绝执行并回滚。上述"允许"是目标边界，不代表当前都能自动落盘。
+> **可执行范围以能力矩阵为准**：`sch.addDecap` 只输出建议与安全手动清单，不调用 `add`（会改 Unique ID、破坏与 PCB 关联）；`sch.fixNetLabel` 仍为占位，走到会拒绝执行并回滚。三个 PCB op 已于 2026-12-14 解锁并端到端实测落盘：`pcb.silkAvoid` 用 `scripts/silk_avoid.py` 本地确定性平移封装内丝印 + `pcb_silk.detect()` 复检；`pcb.edgeFit`/`pcb.keepout` 走客户端 `pcb_PrimitivePolyline`/`pcb_PrimitiveRegion` 参数驱动写入，须显式 `save()`，以磁盘 sha/size 判落盘。后两者**不含自动计算贴合尺寸/区域位置的算法**，执行前须由方案给出明确参数；`silkAvoid` 执行期间不应有客户端会话打开同一工程。
 
 **禁止**（写入 Skill 的硬清单，任何情况不得执行）：
 
