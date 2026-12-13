@@ -260,16 +260,16 @@ python install/selftest.py --run-tests                            # 安装自检
 | 操作 | 目标状态 | 前置条件 | 排期（明确边界） |
 |---|---|---|---|
 | `sch.replacePart` | ✅ 已能改（受限，已实测） | 提案提供 `libraryUuid`+`name` | 已交付（见 `tests/case4.md`） |
-| `DFM-SLK` 丝印压焊盘检测 | ✅ 已能报（只读，已实测） | 判定已落地；自动改丝印仍受客户端 beta API 所限 | 已交付（`scripts/pcb_silk.py`，见 `tests/silk_checks.py`） |
+| `DFM-SLK` 丝印压焊盘检测 | ✅ 已能报（只读，已实测） | 判定已落地；自动改丝印 op 仍为占位（2026-12-14 复测确认 beta 文本图元 API 可用，但避让算法与白名单未实装） | 已交付（`scripts/pcb_silk.py`，见 `tests/silk_checks.py`；复测证据见 `tests/evidence/beta-write-api-retest-2026-12-14/REPORT.md`） |
 | `IFACE-*` 接口级 10 条规则 | ✅ 已能报（只读证据卡片） | 需 `--netlist` 提供网表（可选字段见 `rules/interface.json`） | 已交付（`scripts/interface_check.py`，见 `tests/interface_checks.py`）；不覆盖官方 55 条全集 |
 | `sch.addDecap` | ⚠️ 建议 →（本届内不承诺半自动） | `add` 会改 Unique ID、破坏与 PCB 关联，缺可靠修复方案 | **本届赛事范围内维持"只出建议"**；半自动改版列为赛后 TODO |
 | `sch.fixNetLabel` | ⚠️ 占位 | 跨页网络引用一致性需权威 API，社区无可靠先例 | **明确不在本届赛事范围内** |
-| `pcb.silkAvoid` / `pcb.edgeFit` / `pcb.keepout` | ⚠️ 占位 | 客户端 beta 写 API 在 `pcb_PrimitiveString.create/modify` 崩溃（CLI/GUI/参数调整均复现），非用法问题 | **明确不在本届赛事范围内**；待官方修复 beta API 后重启评估 |
+| `pcb.silkAvoid` / `pcb.edgeFit` / `pcb.keepout` | ⚠️ 占位 | **原因已更正**（2026-12-14 复测）：`pcb_PrimitiveString` beta 写 API 在 4.1.128 上 create/modify/get/getAll/delete 均可用、配合 `pcb_Document.save()` 能真落盘，历史「崩溃」结论不再成立；但线/板框/keepout 图元 API 未测、避让算法与白名单未实装 | **明确不在本届赛事范围内**；解锁需改 `apply.py` 白名单、`plan.py` EXECUTION、补回归与文档，属新一轮工作 |
 | 供应链候选料号推荐 | — | **先采集 `rules/supply-chain.json` 快照** | 数据为空前不做推荐，本届内不承诺 |
 
 > **排期口径（2026-12-14 更新）**：本届赛事只承诺上表三个 ✅（已交付）与"能报"类确定性检查；所有 ⚠️ 项都不会在本届内变成 ✅。方案与报告会在审批前用 `execution` 字段明确标注哪些可自动、哪些需手动，避免"走到最后一步才被拒"。
 >
-> 原则：**每一步都先"能报"再"能改"，且始终保留人工审批**；未实测的能力一律标 ⚠️，不提前写成 ✅。
+> 原则：**每一步都先"能报"再"能改"，且始终保留人工审批**；未实测的能力一律标 ⚠️，不提前写成 ✅。12-14 的 beta 写 API 复测只推翻了「API 崩溃」这个原因，三项 PCB 占位的**状态没有变化**。
 
 按审查维度的能力边界：
 

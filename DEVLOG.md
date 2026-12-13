@@ -635,3 +635,22 @@ lceda-pro session close --session <id> --destroy
 **回归**：新增 `tests/interface_checks.py`（50 项），CI 加第 8 套；selftest 的 TEST_SUITES 同步。README 原有一句「不声称覆盖接口级规则集、不是确定性规则引擎」已不真实，改为「只移植 10 条，不声称覆盖官方 55 条全集」；能力矩阵、判定口径表、路线图、文件树、自检命令与所有计数同步（八套：`34/28/66/23/46/87/42/50`）。`SKILL.md` 判定口径表补接口级行。
 
 **仍未做**：视频、DSH 新窗口实测、供应链真实快照、P1 字节级恢复与视觉对照、PCB beta 写 API 复测（需用户授权客户端）。
+
+---
+
+## 交接 15：客户端 beta 写 API 复测（2026-12-14 00:22–00:26）
+
+**授权与范围**：用户明确回复「授权复测 beta 写 API」。范围仅限**复测 + 证据归档 + 过期文档纠偏**；不改 `apply.py` 白名单、不改 `plan.py` 的 `EXECUTION` 语义、不实装任何自动改版 op。用 `examples/li-ion-555-breathing.eprj3` 的临时副本作靶子，正式工程与系统 ACL 均未触碰。
+
+**环境**：用户启动并登录 GUI 客户端后 `doctor` 由 `connected:false` 变为 `ok:true / connected:true / bridgeVersion:4.1.128.eafc08c8 / versionMatch:true / resultChannel:true`；`open --headless true` → `invoke --code-file` 三段 → `session close --destroy`；复测后 doctor 仍全绿，客户端未崩溃。API 签名取自 `doc api --class-name PCB_PrimitiveString`（`callPath=pcb_PrimitiveString`，6 方法全标 beta），参数直接用官方示例。
+
+**三段结果**（原始信封、脚本、文件哈希状态全部归档在 `tests/evidence/beta-write-api-retest-2026-12-14/`）
+1. `create / modify / get / getAll`：13.279s 全阶段 ok，`getAll` 0→1，`get` 读回 text=`JLC_BETA_RETEST_UPDATED`、fontSize=60。**但 5 个文件 sha256 与基线全同、size 变化全为 0** —— 再次实证「API true 不等于落盘」，只改内存文档模型。
+2. `pcb_Document.save()` + `waitForAllDocsConsistent` + `waitForPersistReady`：542ms 全 ok。真落盘：`pcb/PCB1.epcb2` 243892→244243（+351），sha `d096c5e7…`→`1c011b05…`；工程清单文件 sha 亦变；`.epcb2` 含新文本 1 次、不含原始文本，副本仍可被 `pcb_dfm.py` 解析。
+3. `delete([id])` + `save()`：426ms 全 ok，`deleted:true`、count 1→0、字符串 0 次；但 `.epcb2` size=243950（比基线 **+58**），**未回到原始字节**。这条要留给 P1：不能假设「删掉自己加的图元」等于字节级还原。
+
+**结论与纠偏**：在 4.1.128.eafc08c8 上 `pcb_PrimitiveString` 的 create/modify/get/getAll/delete 均可用且不崩溃，配合 `save()` 能真实落盘。此前多份交接里「CLI/GUI/参数调整均复现崩溃、非用法问题」的陈述在本环境下**已不成立**；本条说明推翻关系，**历史条目保留原文不改写**。`README.md` 能力矩阵两行、排期口径与 `scripts/plan.py` 三条 `manual-only` 展示文案据此改为「op 未实装；beta 文本图元 API 已复测可用但未开放白名单」，占位状态本身不变。
+
+**不夸大的边界**：只测了文本图元这一条链路；线/圆弧/板框/keepout/填充等图元 API、三个 op 实际需要的 API 组合、跨会话持久性、GUI 交互路径、其他 bridge 版本均未测。结论限定于本机 4.1.128。三个 op 仍是占位，要解锁属于新一轮工作（白名单 + EXECUTION + 回归 + 文档），本轮未动。
+
+**仍未做**：视频、DSH 新窗口实测、供应链真实快照、P1 字节级恢复与视觉对照、三项 PCB 自动 op 的实装与解锁（需另行授权）。beta 写 API 复测已完成并归档。

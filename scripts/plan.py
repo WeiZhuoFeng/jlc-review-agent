@@ -51,11 +51,11 @@ EXECUTION = {
     'sch.fixNetLabel': ('manual-only', False,
                        '当前不可自动执行，需在 EDA 中手动改网络标签并核对跨页引用'),
     'pcb.silkAvoid': ('manual-only', False,
-                      '当前不可自动执行（客户端 beta 写 API 不可用），需手动调整丝印'),
+                      '当前不可自动执行（op 未实装；beta 文本图元 API 已复测可用但未开放白名单），需手动调整丝印'),
     'pcb.edgeFit': ('manual-only', False,
-                    '当前不可自动执行（客户端 beta 写 API 不可用），需手动调整板框'),
+                    '当前不可自动执行（op 未实装；beta 文本图元 API 已复测可用但未开放白名单），需手动调整板框'),
     'pcb.keepout': ('manual-only', False,
-                    '当前不可自动执行（客户端 beta 写 API 不可用），需手动调整 keepout'),
+                    '当前不可自动执行（op 未实装；beta 文本图元 API 已复测可用但未开放白名单），需手动调整 keepout'),
 }
 
 

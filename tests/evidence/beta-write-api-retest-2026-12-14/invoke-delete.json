@@ -1,0 +1,2 @@
+
+{"ok":true,"value":{"probe":"pcb_PrimitiveString.delete + save","stages":[{"name":"getAll.beforeDelete","ok":true,"value":{"count":1}},{"name":"delete","ok":true,"value":{"deleted":true}},{"name":"getAll.afterDelete","ok":true,"value":{"count":0}},{"name":"pcb_Document.save","ok":true,"value":{"saved":true}}]},"logs":[],"durationMs":426}

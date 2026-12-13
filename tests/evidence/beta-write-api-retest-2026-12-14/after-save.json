@@ -1,0 +1,28 @@
+{
+  "files": {
+    "li-ion-555-breathing.eprj3": {
+      "size": 1713,
+      "sha256": "6152fe078206feeeac9926dad6f7ebb4d39d39f2fee25065066c9c8077ef122f"
+    },
+    "pcb/PCB1.epcb2": {
+      "size": 244243,
+      "sha256": "1c011b05ff626d336ba5e71b762cd565bcc22beda7e07a55e580404f99fbc657"
+    },
+    "sch/Schematic1/P1.esch2": {
+      "size": 352931,
+      "sha256": "c16e19ea69f3ad75e5d655b73a184c453199cec600bcc01b046c77f23ee58e7e"
+    },
+    "sch/Schematic1/Schematic1.ecfg": {
+      "size": 304,
+      "sha256": "5e3246062bd3cd11abb1b6c67d71f8d1b4683eec7b8d5eb2f4ddf7554bc073ee"
+    },
+    "sch/Schematic1/Schematic1.evar": {
+      "size": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  },
+  "changed": [
+    "li-ion-555-breathing.eprj3",
+    "pcb/PCB1.epcb2"
+  ]
+}
