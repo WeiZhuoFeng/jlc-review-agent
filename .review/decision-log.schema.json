@@ -177,6 +177,11 @@
               "description": "[deprecated，12-11 旧版] 墙钟是否未回拨。已被 tsSkewSec 取代（恒 true 无信息量）。保留仅为兼容当天用旧版 state.py 落盘的日志；新版本不再写入此字段。"
             }
           }
+        },
+        "contextHash": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "description": "apply 条目的依赖上下文哈希：批准当时的工程关键文件（sch/pcb/design.json 等）与规则表（rules/*.json）内容摘要。用于【批准失效标记】：state.py check 会重算当前上下文并与历史批准比对，不一致时标注 stale（建议重新确认），但不强制撤销、不改变链合法性。字段【可选】且不进 entry.required——历史日志无此字段属正常，设为必填会对 schemaVersion=1.0.0 构成不兼容变更。纳入 entryHash，篡改会破坏哈希链。不是身份认证，也不防有权重写整条链。"
         }
       },
       "allOf": [

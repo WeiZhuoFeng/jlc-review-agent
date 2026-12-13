@@ -13,7 +13,8 @@
           --target-kind <k> --target-ref <r> [--diff-hash sha256:..]
           [--note ..] [--evidence kind:path:sha256]... [--evidence ..]
           [--approved-by ..] [--approval-source ..]
-  check   --log <path> [--schema <path>]
+  check   --log <path> [--schema <path>]   # 同时重算上下文并输出 staleApprovals
+  context --log <path>                     # 单看依赖上下文哈希与 stale 标记
 """
 from __future__ import annotations
 
@@ -84,6 +85,82 @@ def entry_hash(entry: dict) -> str:
     """本条内容哈希：去掉 entryHash 自身后求 SHA-256（prevHash 参与计算）。"""
     body = {k: v for k, v in entry.items() if k != 'entryHash'}
     return sha256_hex(canonical_json(body))
+
+
+# --------------------------------------------------------------------------
+# 批准失效标记（依赖上下文哈希）
+# --------------------------------------------------------------------------
+def _file_sha256(path: str) -> str:
+    h = hashlib.sha256()
+    with open(path, 'rb') as f:
+        for chunk in iter(lambda: f.read(1 << 20), b''):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def context_hash(data: dict) -> str | None:
+    """当前依赖上下文摘要：工程关键文件 + 规则表内容。
+
+    只覆盖可机器验证的上游输入（.esch2 / .epcb2 / 工程内 .json / rules/*.json）。
+    无法定位工程目录时返回 None —— 宁可"不可比对"，也不编一个假哈希。
+    """
+    repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    rel_project = (data.get('project') or {}).get('path')
+    if not rel_project:
+        return None
+    project = os.path.join(repo_root, rel_project)
+    if not os.path.isdir(project):
+        return None
+    items = []
+    for root, dirs, files in os.walk(project):
+        dirs[:] = sorted(d for d in dirs if not d.startswith('.'))
+        for name in sorted(files):
+            if not name.endswith(('.esch2', '.epcb2', '.json')):
+                continue
+            full = os.path.join(root, name)
+            rel = os.path.relpath(full, repo_root).replace('\\', '/')
+            items.append([rel, _file_sha256(full)])
+    rules_dir = os.path.join(repo_root, 'rules')
+    if os.path.isdir(rules_dir):
+        for name in sorted(os.listdir(rules_dir)):
+            if not name.endswith('.json'):
+                continue
+            full = os.path.join(rules_dir, name)
+            if os.path.isfile(full):
+                items.append(['rules/' + name, _file_sha256(full)])
+    if not items:
+        return None
+    items.sort()
+    return 'sha256:' + sha256_hex(canonical_json(items))
+
+
+def context_status(data: dict) -> dict:
+    """重算当前上下文，与历史批准比对；stale 只标注、不强制撤销。
+
+    历史条目没有 contextHash（或当前上下文不可计算）时 verifiable=False，
+    不标 stale —— 避免把"无法比对"误报成"批准失效"。
+    """
+    current = context_hash(data)
+    approvals = []
+    for e in data.get('entries', []):
+        if e.get('state') != 'apply':
+            continue
+        recorded = e.get('contextHash')
+        verifiable = bool(recorded and current)
+        approvals.append({
+            'seq': e.get('seq'),
+            'entryHash': e.get('entryHash'),
+            'contextHash': recorded,
+            'currentContextHash': current,
+            'verifiable': verifiable,
+            'stale': bool(verifiable and recorded != current),
+        })
+    return {
+        'currentContextHash': current,
+        'staleCount': sum(1 for a in approvals if a['stale']),
+        'approvals': approvals,
+        'note': 'stale 仅建议重新确认；不改变链合法性，不强制撤销批准。',
+    }
 
 
 # --------------------------------------------------------------------------
@@ -326,6 +403,11 @@ def cmd_append(args) -> int:
         # 审批环境上下文：纳入 entryHash，历史日志无此字段不受影响（哈希按条目自身内容算）。
         # 明确不是身份认证，只是提高伪造心理成本 + 事后追溯颗粒度（第二轮评审 P2）。
         entry['environment'] = capture_environment(entries, ts)
+        # 批准时的依赖上下文锚点：纳入 entryHash，之后上游证据变了可被 check 标 stale。
+        # 可选字段（工程目录不可定位时不写），历史日志无此字段仍合法。
+        ch = context_hash(data)
+        if ch:
+            entry['contextHash'] = ch
 
     entry['entryHash'] = entry_hash(entry)
     entries.append(entry)
@@ -370,6 +452,11 @@ def cmd_check(args) -> int:
     result = {'ok': True, 'entries': len(entries),
               'lastState': entries[-1]['state'] if entries else None,
               'lastHash': entries[-1]['entryHash'] if entries else None}
+    # 批准失效标记：只标注 stale，不影响 ok / 链合法性（判断权留给工程师）。
+    ctx = context_status(data)
+    result['currentContextHash'] = ctx['currentContextHash']
+    result['staleCount'] = ctx['staleCount']
+    result['staleApprovals'] = [a for a in ctx['approvals'] if a['stale']]
     if args.verify_evidence:
         # 相对路径以仓库根为基准（与 verify.evidence_arg 的 REPO_ROOT 一致）。
         repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -416,7 +503,17 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument('--verify-evidence', action='store_true',
                    help='同时重算每条 evidence 文件的 sha256，核对是否匹配')
     c.set_defaults(func=cmd_check)
+
+    x = sub.add_parser('context', help='查看依赖上下文哈希与 stale 批准标记')
+    x.add_argument('--log', required=True)
+    x.set_defaults(func=cmd_context)
     return p
+
+
+def cmd_context(args) -> int:
+    data = load_log(args.log)
+    print(canonical_json(context_status(data)))
+    return 0
 
 
 def main(argv=None) -> int:

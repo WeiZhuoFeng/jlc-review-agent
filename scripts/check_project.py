@@ -230,6 +230,11 @@ def main(argv=None) -> int:
                    help='跳过本地丝印压焊盘检测（DFM-SLK）；默认开启，纯只读')
     p.add_argument('--no-dfm', action='store_true',
                    help='跳过本地 DFM 几何测量（线宽/间距/孔径/板边距）；默认开启，纯只读线索')
+    p.add_argument('--interface-rules',
+                   default=os.path.join(REPO_ROOT, 'rules', 'interface.json'),
+                   help='接口级确定性规则表（10 条，只读网表）')
+    p.add_argument('--no-interface', action='store_true',
+                   help='跳过接口级规则检查；默认开启，需 --netlist 提供网表')
     p.add_argument('--json', action='store_true', help='只输出 JSON')
     p.add_argument('--netlist', default=None,
                    help='可选：网表 JSON（{"parts":[{"designator","device","pins":{...}}]}）；'
@@ -312,14 +317,38 @@ def main(argv=None) -> int:
 
     result['deliverables'] = collect_deliverables(project)
 
-    # 可选的去耦建议（只报不改，不参与 status 判定）
+    # 可选网表：去耦建议（suggest-only）与接口级确定性规则共用同一份输入
+    netlist = None
     if args.netlist:
-        import decap  # 局部导入：没有 --netlist 时不引入额外依赖
         with open(args.netlist, encoding='utf-8') as f:
-            result['decoupling'] = decap.analyze(json.load(f))
+            netlist = json.load(f)
+        import decap  # 局部导入：没有 --netlist 时不引入额外依赖
+        result['decoupling'] = decap.analyze(netlist)
     else:
         result['decoupling'] = {'status': 'not-provided',
                                 'note': '未提供 --netlist，未做去耦建议'}
+
+    # 接口级确定性规则（10 条，纯网表拓扑/参数）：只出证据卡片，不改工程。
+    # 无网表时显式记 indeterminate，不默认通过；不参与顶层 status（仍由客户端 DRC 判定）。
+    if args.no_interface:
+        result['interfaceChecks'] = {'status': 'skipped', 'reason': 'disabled-by-flag',
+                                    'decision': 'deterministic-script'}
+    else:
+        import interface_check  # 局部导入：独立脚本，无第三方依赖
+        try:
+            ic_res = interface_check.detect(netlist, args.interface_rules)
+            ic_path = os.path.join(out_dir, 'interface-checks.json')
+            with open(ic_path, 'w', encoding='utf-8') as f:
+                json.dump(ic_res, f, ensure_ascii=False, indent=2)
+                f.write('\n')
+            ic_res['raw'] = rel(ic_path)
+            ic_res['evidenceSha256'] = sha256_file(ic_path)
+            result['interfaceChecks'] = ic_res
+        except Exception as exc:  # noqa: BLE001 — 检查失败不阻断主流程
+            result['interfaceChecks'] = {'status': 'indeterminate',
+                                         'decision': 'deterministic-script',
+                                         'error': str(exc),
+                                         'note': '接口级规则检查异常，不默认通过'}
 
     # 汇总判定：只认客户端 DRC
     cd = result['clientDrc']

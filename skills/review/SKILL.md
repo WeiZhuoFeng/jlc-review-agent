@@ -64,6 +64,7 @@ description: >-
 | DFM | `rules/dfm.json` 阈值 + 脚本判定 | 与 DRC 重叠处，以 DRC 为准 |
 | DFM-SLK 丝印压焊盘 | `scripts/pcb_silk.py`（只读解析 `.epcb2`，deterministic-script） | 封装内局部几何判定，阈值 `silkscreenToPad`；圆弧段跳过记账、旋转焊盘标注人工复核；结果落 `dfmSilk` 证据并附 sha256 |
 | DFM 几何（TRK/CLR/EDG/DRL） | `scripts/pcb_dfm.py`（只读解析 `.epcb2`，local-readonly-advisory） | 给出线宽/间距/孔径/铜到板边的实测最小值和阈值比对；**最终 pass/fail 仍只认客户端 DRC**；缺板框/缺阈值报 `indeterminate`，结果落 `dfmGeometry` 证据并附 sha256 |
+| 接口级拓扑/参数（IFACE-*） | `scripts/interface_check.py` + `rules/interface.json`（10 条，纯网表确定性） | 覆盖 I2C/复位/BOOT/晶振/UART/USB-C CC/SWD/CAN/ESD；命中项必须带齐 `ruleId/net/designators/pins/expected/actual`，**缺证据降级 indeterminate、不进审批流**；仅 10 条，不声称覆盖官方 55 条全集；结果落 `interfaceChecks` 证据并附 sha256，命中项以只读证据卡片进报告 |
 | 供应链 | `rules/supply-chain.json` 的快照数据 | 快照为空或未采集 → **输出"不可判定"**，不得推测 |
 | 叠层/阻抗 | `rules/stackup.json` 与工程叠层设置对照 | 缺数据 → **输出"不可判定"** |
 | 需求一致性 | 网表 + BOM + 需求描述（语义判定） | 必须给出所依据的原文片段 |

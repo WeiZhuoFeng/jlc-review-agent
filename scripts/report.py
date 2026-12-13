@@ -154,6 +154,27 @@ def render_silk(inspect) -> str:
     return "\n".join(out)
 
 
+def render_evidence_cards(diff) -> str:
+    """接口级规则的只读证据卡片：只展示，不参与写入也不影响 diffHash。"""
+    cards = (diff or {}).get("evidenceCards") or []
+    if not cards:
+        return ""
+    out = ['<p class="meta">接口级规则证据卡片（只读：来自网表拓扑/参数检查，'
+           '不进 <code>changes</code>、不参与写入与 diffHash）：</p>']
+    out.append("<table><tr><th>规则</th><th>网络</th><th>器件 / 引脚</th>"
+               "<th>期望</th><th>实际</th></tr>")
+    for c in cards:
+        des = c.get("designators") or []
+        pins = c.get("pins") or []
+        out.append("<tr><td><code>%s</code></td><td>%s</td><td>%s / %s</td>"
+                   "<td>%s</td><td>%s</td></tr>" % (
+                       esc(c.get("ruleId")), esc(c.get("net")),
+                       esc(', '.join(map(str, des))), esc(', '.join(map(str, pins))),
+                       esc(c.get("expected")), esc(c.get("actual"))))
+    out.append("</table>")
+    return "\n".join(out)
+
+
 def render_dfm_geometry(inspect) -> str:
     """DFM 几何测量：advisory 线索，不冒充 DRC 的通过/失败判定。"""
     dfm = (inspect or {}).get("dfmGeometry") or {}
@@ -399,6 +420,23 @@ def collect_pending(inspect, diff, verify, rules_dir) -> list:
                    "圆弧段与旋转焊盘需人工复核。可用 python scripts/pcb_silk.py --json 单独查看。",
         })
 
+    ic = (inspect or {}).get("interfaceChecks") or {}
+    if ic.get("status") in ("indeterminate", "skipped"):
+        for item in (ic.get("indeterminate") or [])[:10]:
+            pending.append({
+                "item": "接口级规则：%s" % (item.get("ruleId") or "未提供网表"),
+                "why": "证据不足或数据缺失，按约定降级为待确认：%s"
+                       % (item.get("reason") or ic.get("reason") or ic.get("note") or "无证据"),
+                "fix": "提供含 pinRoles / value / params 的网表（--netlist），"
+                       "或在 rules/interface.json 核对阈值后重跑；无证据的结论不进审批流。",
+            })
+        if not ic.get("indeterminate"):
+            pending.append({
+                "item": "接口级规则检查",
+                "why": "状态 %s：%s" % (ic.get("status"), ic.get("reason") or ic.get("note") or "无网表"),
+                "fix": "提供 --netlist 网表后重跑 inspect；未提供时不做接口级判定。",
+            })
+
     dfm = (inspect or {}).get("dfmGeometry") or {}
     if dfm.get("status") == "indeterminate":
         pending.append({
@@ -512,11 +550,15 @@ def render_timeline(log) -> str:
             esc(e.get("entryHash")), esc(short_hash(e.get("entryHash")))))
         bits.append("prevHash <code title=\"%s\">%s</code>" % (
             esc(e.get("prevHash")), esc(short_hash(e.get("prevHash")))))
+        if e.get("contextHash"):
+            bits.append("依赖上下文 <code title=\"%s\">%s</code>" % (
+                esc(e["contextHash"]), esc(short_hash(e["contextHash"]))))
         bits.append(esc(e.get("ts")))
         out.append('<div class="small">%s</div>' % " &nbsp;·&nbsp; ".join(bits))
         out.append("</div>")
     out.append("</div>")
     out.append('<p class="meta">哈希链完整性请用 <code>python scripts/state.py check --log &lt;log&gt;</code> 独立校验；'
+               '上游证据变化导致的 <code>stale</code> 批准标记也由该命令输出（本报告只展示当时的依赖上下文哈希，不自行判定失效）。'
                '本报告只负责展示，不替代校验。</p>')
     return "\n".join(out)
 
@@ -568,7 +610,9 @@ def build_html(inspect, diff, verify, log, pending, sources, apply_summary=None,
         '<p class="meta">客户端 DRC 类别数：%s</p>' % esc(cd.get("categoryCount")),
     ]
 
-    changes = ["<h2>三、改版方案</h2>", render_changes((diff or {}).get("changes"))]
+    changes = ["<h2>三、改版方案</h2>",
+               render_changes((diff or {}).get("changes")),
+               render_evidence_cards(diff)]
 
     verify_section = [
         "<h2>四、改后复验</h2>",

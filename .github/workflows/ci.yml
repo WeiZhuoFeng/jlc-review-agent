@@ -1,6 +1,6 @@
 name: regression
 
-# 纯本地回归门禁：七套自检脚本都不依赖嘉立创客户端 / bridge / 网络。
+# 纯本地回归门禁：八套自检脚本都不依赖嘉立创客户端 / bridge / 网络。
 # 项数以各脚本实跑输出为准（README「自检命令」为唯一来源）。
 # 真实 EDA 落盘验证（tests/case*.md）需 lceda-pro，不在此 workflow 内，见 README「CI 覆盖范围」。
 on:
@@ -41,3 +41,6 @@ jobs:
 
       - name: plan（执行能力标注 + 报告分区 + 防伪造，42 项）
         run: python tests/plan_checks.py
+
+      - name: interface（接口级规则 + 证据卡片 + stale 标记，50 项）
+        run: python tests/interface_checks.py

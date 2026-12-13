@@ -101,7 +101,7 @@ lceda-pro mode query    # 记录运行模式（ONLINE / HALF_OFFLINE / OFFLINE�
 
 - 在 DSH / WorkBuddy 里把 `skills/review/SKILL.md`（连同 `skills/review/reference/api-names.md`）作为 Skill 加载，或直接在会话里喂给它并说"按这个 SKILL.md 执行"
 - WorkBuddy 侧可跑 `install/install-skill.ps1`（或 `.sh`），把 Skill 复制到用户级技能目录 `~/.workbuddy/skills/reviews/` 尝试自动加载；脚本同时生成 `install/START_PROMPT.txt`，DSH 新窗口可直接粘贴
-- **安装自检（正式步骤）**：`python install/selftest.py --run-tests`，输出 `ok:true` 才算装好；它检查 Skill 本体、仓库指针、规则/schema/测试/CLI 和七套回归，并明确标注 `dshAutoLoadVerified:false`（自动加载仍须新窗口实测）。可用 `--skill-dir` 指定非默认目录，`--out` 落盘 JSON 证据
+- **安装自检（正式步骤）**：`python install/selftest.py --run-tests`，输出 `ok:true` 才算装好；它检查 Skill 本体、仓库指针、规则/schema/测试/CLI 和八套回归，并明确标注 `dshAutoLoadVerified:false`（自动加载仍须新窗口实测）。可用 `--skill-dir` 指定非默认目录，`--out` 落盘 JSON 证据
 - **DSH 是否有启动自动扫描机制尚未确认**；若未自动加载，每个新窗口粘贴一次 `START_PROMPT.txt` 即可——Skill 不保证跨窗口生效（这是"明明配好了却不知道怎么用"的最常见原因）
 - 加载后 Agent 才具备 `inspect → plan → await_confirm → apply → verify` 的全流程能力
 
@@ -180,7 +180,7 @@ python jlc-review.py log     --log <log.json>                 # 只校验审批�
 
 顺序不能乱：`init`→`inspect` 建审批链起点，`check` 尝试产出 `inspect.json`，`plan` 要读到已落盘的 inspect 状态才生成方案。若跳过 `init`/`inspect`，`plan` 会因日志不存在或末状态不对而拒绝（exit 1）。
 
-**哪几步需客户端（无 `lceda-pro` 时）**：`init / inspect / plan / approve / log` 五步纯本地可跑（CI 覆盖 `init / inspect / plan / approve` 四步的真实执行；`log` 只有 `--help` 用例，不做端到端执行）；`check / apply / verify` 三步需要嘉立创客户端会话——无客户端时 `check` 返回 `status-blocked`（`precheckFailed=['doctor']`），**仍会落一份 `status-blocked` 的 `inspect.json`（不是有效检查结果）**，`plan` 会拒绝它。所以"八步闭环"在有客户端环境才完整；无客户端请先跑五步纯本地链路，或直接跑下方七套回归。**另注**：`inspect` 子命令只是把 `inspect` 状态写入审批链（`state.py append`），**真正的产品检查是 `check`**，别单跑 `inspect` 就以为查过板子。
+**哪几步需客户端（无 `lceda-pro` 时）**：`init / inspect / plan / approve / log` 五步纯本地可跑（CI 覆盖 `init / inspect / plan / approve` 四步的真实执行；`log` 只有 `--help` 用例，不做端到端执行）；`check / apply / verify` 三步需要嘉立创客户端会话——无客户端时 `check` 返回 `status-blocked`（`precheckFailed=['doctor']`），**仍会落一份 `status-blocked` 的 `inspect.json`（不是有效检查结果）**，`plan` 会拒绝它。所以"八步闭环"在有客户端环境才完整；无客户端请先跑五步纯本地链路，或直接跑下方八套回归。**另注**：`inspect` 子命令只是把 `inspect` 状态写入审批链（`state.py append`），**真正的产品检查是 `check`**，别单跑 `inspect` 就以为查过板子。
 
 > 外部审批锚定：`approve` 的 `--approval-source` 支持 `external-ticket`，配合下方「外部审批锚定」做法把哈希锚到 issue/commit；`plan/log` 不需要客户端，可任意环境运行，`check` 无客户端时只能产出无效的 `status-blocked` 结果。
 
@@ -200,14 +200,15 @@ python tests/apply_checks.py                                     # 23 项 apply 
 python tests/silk_checks.py                                      # 46 项 DFM-SLK 回归（无需客户端）
 python tests/cli_checks.py                                       # 87 项独立 CLI（路由/防后门/help/端到端）
 python tests/plan_checks.py                                      # 42 项执行能力标注/报告分区/防伪造回归
-python install/selftest.py --run-tests                            # 安装自检（含以上七套 + Skill/指针/规则校验，输出 ok:true）
+python tests/interface_checks.py                                 # 50 项接口级规则/证据卡片/stale 标记回归
+python install/selftest.py --run-tests                            # 安装自检（含以上八套 + Skill/指针/规则校验，输出 ok:true）
 ```
 
 #### CI 覆盖范围（自动）与需本地客户端的环境（手动）
 
 | 范围 | 脚本 | 是否需嘉立创客户端 | 运行方式 |
 |---|---|---|---|
-| 结构/状态机/apply/报告/丝印/CLI/方案标注 | 上面 7 套 `tests/*_checks.py` | ❌ 不需要（纯标准库 + 本地文件） | **CI 强制**：push/PR 到 `main` 时由 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) 自动跑；本地也可手动跑 |
+| 结构/状态机/apply/报告/丝印/CLI/方案标注/接口级规则 | 上面 8 套 `tests/*_checks.py` | ❌ 不需要（纯标准库 + 本地文件） | **CI 强制**：push/PR 到 `main` 时由 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) 自动跑；本地也可手动跑 |
 | 真实 EDA 落盘（setNoConnect/importChanges/replacePart） | `tests/case1.md` ~ `case4.md` | ✅ 需要 `lceda-pro` + 官方 bridge | **手动**：客户端环境不具备，CI 不跑；实测数字见各 case 文档与 `tests/evidence/` |
 
 丝印与 DFM 几何回归共用已入库的 `examples/li-ion-555-breathing.eprj3` 作 fixture（其 PCB 的 sha256 已作为断言写进 `silk_checks.py`，与历史 `case5` 为同一份），CI checkout 后能真跑 46 项，不会静默跳过造成假绿。
@@ -231,18 +232,20 @@ python install/selftest.py --run-tests                            # 安装自检
 | ⚠️ 只能报（建议+定位） | `sch.addDecap` | **只出建议 + 安全手动清单** | `scripts/decap.py` 分析网表，报出缺去耦的电源引脚并给放置建议；方案/报告附 4 步手动清单与 Unique ID 关联风险；**不调用 `add`**（会改 Unique ID、破坏与 PCB 关联） |
 | ✅ 能报（确定性判定，只读） | `DFM-SLK` 丝印压焊盘 | **已实现并实测**（2026-12-10） | `scripts/pcb_silk.py` 解析 `.epcb2` 封装局部几何，判定丝印是否压焊盘；`deterministic-script`，按 `rules/dfm.json` 的 `silkscreenToPad` 阈值；**纯只读，不改工程**；圆弧段不猜测、跳过并记账，宁可漏报不误报 |
 | ⚠️ 只能报（几何线索，只读） | `DFM-TRK/CLR/EDG/DRL` 线宽/间距/孔径/板边距 | **已实现测量**（2026-12-11） | `scripts/pcb_dfm.py` 只读解析 `.epcb2`，给出实测最小值、阈值与命中数；`local-readonly-advisory`，**最终 pass/fail 仍只认客户端 DRC**；缺板框/缺阈值报 `indeterminate`，不默认通过 |
+| ✅ 能报（接口级确定性，只读） | `IFACE-*` 10 条接口级规则 | **已实现**（2026-12-14） | `scripts/interface_check.py` 基于网表拓扑/参数检查 I2C 上拉、复位上拉/接死电平、BOOT 悬空、晶振负载电容、UART 交叉、USB-C CC、SWD 成对、CAN 终端、ESD；命中项必须带齐六要素证据字段，**缺证据降级 indeterminate、不进审批流**；不写工程、不覆盖客户端 DRC |
 | ⚠️ 只能报（占位） | `sch.fixNetLabel`、`pcb.silkAvoid`、`pcb.edgeFit`、`pcb.keepout` | 未实现 | 走到会拒绝执行并回滚、记 `aborted`，**不假装成功** |
 | ⛔ 直接拒 | 白名单外的一切操作 | 拒绝 | `plan.py` 的 `OPS` 与 `apply.py` 的 `ALLOWED_OPS` 双重白名单；无 `--force` / `--yes` / `--skip-approve` 后门 |
 
 ### 规则覆盖对照：查了什么、没查什么（对标官方 Skill）
 
-为避免"看起来什么都能查"的误解，明确当前确定性规则的覆盖面——本作品**不声称**覆盖官方 `easyeda-schematic-review-skill` 的接口级规则集（其一号称约 55 条：I2C 上拉、复位电路、BOOT 悬空、晶振负载电容、USB-C CC 等）。本作品的定位是**通用 DFM + 人在回路的安全改版闭环**，接口级电气规则由 LLM 语义层按 prompts 灵活判断，**不是确定性规则引擎**。
+为避免"看起来什么都能查"的误解，明确当前确定性规则的覆盖面：官方 `easyeda-schematic-review-skill` 号称约 55 条内置规则（R001–R060），本作品**只移植了其中 10 条高价值接口级规则**（`rules/interface.json` + `scripts/interface_check.py`），不声称覆盖全部 55 条。本作品的定位仍是**通用 DFM + 人在回路的安全改版闭环**；未移植的接口级/器件参数/BOM 一致性规则由 LLM 语义层按 prompts 灵活判断，不冒充确定性判定。接口级规则的命中项以**只读证据卡片**呈现（六要素齐全才进报告），不进 `diff.changes`、不参与写入。
 
 | 维度 | 本作品实际覆盖 | 判定强度 | 未覆盖 / 与本作品无关 |
 |---|---|---|---|
 | DRC（设计规则） | 以客户端 `pcb_Drc.check(true,false,false)` 布尔值为唯一判定 | 确定性（客户端） | 本地 `drc.js` 仅 AABB 近似、advisory，不作判定 |
 | DFM 几何 | `DFM-SLK` 丝印压焊盘（`rules/dfm.json` 阈值，封装局部坐标）；`DFM-TRK/CLR/EDG/DRL` 线宽/间距/孔径/板边距 | 丝印=确定性脚本（`deterministic-script`）；其余=本地只读线索（`local-readonly-advisory`） | 丝印圆弧段跳过计数；线宽/间距/孔径/板边距只给实测值与阈值比对，最终判定仍以客户端 DRC 为准 |
 | 角度 | DFM-ANG（< 阈值锐角） | 风格建议，不构成不通过 | 60°/75° 合法 |
+| 接口级拓扑/参数 | `rules/interface.json` 10 条（I2C 上拉、复位、BOOT、晶振负载、UART 交叉、USB-C CC、SWD 对、CAN 终端、ESD） | 8 条确定性脚本 + 2 条 advisory；命中必须带六要素证据 | 不覆盖官方 55 条全集；缺 `pinRoles`/阻值/容值 → `indeterminate`，不猜测 |
 | 网表一致性 | 原理图↔PCB 网表比对，驱动 `pcb.importChanges` | 确定性（比对 + 落盘 sha） | — |
 | 去耦电容 | `decap.py` 基于网表报缺去耦的电源引脚 | 建议（suggest-only），不写工程 | 附 4 步安全手动清单与 Unique ID 关联风险；不自动放置 |
 | 交付物 | 扩展名/容器格式一致性检查 | 确定性脚本 | — |
@@ -258,12 +261,13 @@ python install/selftest.py --run-tests                            # 安装自检
 |---|---|---|---|
 | `sch.replacePart` | ✅ 已能改（受限，已实测） | 提案提供 `libraryUuid`+`name` | 已交付（见 `tests/case4.md`） |
 | `DFM-SLK` 丝印压焊盘检测 | ✅ 已能报（只读，已实测） | 判定已落地；自动改丝印仍受客户端 beta API 所限 | 已交付（`scripts/pcb_silk.py`，见 `tests/silk_checks.py`） |
+| `IFACE-*` 接口级 10 条规则 | ✅ 已能报（只读证据卡片） | 需 `--netlist` 提供网表（可选字段见 `rules/interface.json`） | 已交付（`scripts/interface_check.py`，见 `tests/interface_checks.py`）；不覆盖官方 55 条全集 |
 | `sch.addDecap` | ⚠️ 建议 →（本届内不承诺半自动） | `add` 会改 Unique ID、破坏与 PCB 关联，缺可靠修复方案 | **本届赛事范围内维持"只出建议"**；半自动改版列为赛后 TODO |
 | `sch.fixNetLabel` | ⚠️ 占位 | 跨页网络引用一致性需权威 API，社区无可靠先例 | **明确不在本届赛事范围内** |
 | `pcb.silkAvoid` / `pcb.edgeFit` / `pcb.keepout` | ⚠️ 占位 | 客户端 beta 写 API 在 `pcb_PrimitiveString.create/modify` 崩溃（CLI/GUI/参数调整均复现），非用法问题 | **明确不在本届赛事范围内**；待官方修复 beta API 后重启评估 |
 | 供应链候选料号推荐 | — | **先采集 `rules/supply-chain.json` 快照** | 数据为空前不做推荐，本届内不承诺 |
 
-> **排期口径（2026-12-11）**：本届赛事只承诺上表两个 ✅（已交付）与"能报"类确定性检查；所有 ⚠️ 项都不会在本届内变成 ✅。方案与报告会在审批前用 `execution` 字段明确标注哪些可自动、哪些需手动，避免"走到最后一步才被拒"。
+> **排期口径（2026-12-14 更新）**：本届赛事只承诺上表三个 ✅（已交付）与"能报"类确定性检查；所有 ⚠️ 项都不会在本届内变成 ✅。方案与报告会在审批前用 `execution` 字段明确标注哪些可自动、哪些需手动，避免"走到最后一步才被拒"。
 >
 > 原则：**每一步都先"能报"再"能改"，且始终保留人工审批**；未实测的能力一律标 ⚠️，不提前写成 ✅。
 
@@ -325,6 +329,28 @@ python scripts/pcb_dfm.py --project <你的工程>.eprj3 --json
 
 `check_project.py` 默认也会把它采集为 `inspect.json` 的 `dfmGeometry` 字段（附证据 sha256），
 加 `--no-dfm` 可跳过。缺板框几何或阈值单位不是 mil 时输出 `indeterminate`，不默认通过。
+
+**单独跑接口级规则（10 条，纯网表拓扑/参数，不用客户端）**：
+
+```bash
+python scripts/interface_check.py --netlist <你的网表>.json --json
+# 网表可选字段：parts[].pinRoles / value / type / params（见 rules/interface.json）
+# 输出 evidenceCards（六要素齐全才生成）与 indeterminate（无证据降级项）
+```
+
+`check_project.py` 提供 `--netlist` 时会自动跑并落 `interfaceChecks` 证据（附 sha256），
+`--no-interface` 可跳过。命中项经 `plan.py` 复校后变成 diff 里的**只读 `evidenceCards`**
+——不进 `changes`、不影响 `diffHash`、不参与写入；规则 id 不在引擎白名单或证据字段不全的卡片会被丢弃。
+
+**审批失效标记（stale）**：`state.py` 在写入 `apply`（批准）条目时记录可选的 `contextHash`
+（当时的工程关键文件 + `rules/*.json` 摘要，纳入 `entryHash`）。之后若 BOM、网表或规则表变了：
+
+```bash
+python scripts/state.py check --log <log.json>     # 输出 currentContextHash / staleCount / staleApprovals
+python scripts/state.py context --log <log.json>   # 单看每条批准的 verifiable / stale
+```
+
+`stale` 只是**建议重新确认**，不改变链合法性、不强制撤销批准；工程目录不可定位时标 `verifiable:false`，不误报失效。
 
 ## FAQ
 
@@ -493,11 +519,11 @@ node scripts/eda.js run --dir <project>.eprj3 --file export.js --pcb --save
 ├── DEVLOG.md          # 从项目启动起的真实连续记录（评审用）
 ├── jlc-review.py      # 独立 CLI 入口（check/plan/approve/apply/verify/log，不依赖宿主加载）
 ├── .gitignore
-├── .github/workflows/ # CI：push/PR 自动跑 7 套纯本地回归
+├── .github/workflows/ # CI：push/PR 自动跑 8 套纯本地回归
 ├── skills/            # 对官方 Skill 的封装与调用约定
-├── rules/             # 审查规则（硬指标：DRC/ERC/网表类）
+├── rules/             # 审查规则（DFM 几何/丝印/接口级/叠层/供应链）
 ├── scripts/           # 可执行脚本（构造、检查、导出）
-├── tests/             # 可运行测试案例 + 7 套回归脚本
+├── tests/             # 可运行测试案例 + 8 套回归脚本
 ├── examples/          # 示例工程与最小复现（含丝印测试 fixture）
 ├── install/           # 一键安装 + Skill 自动加载脚本（探测路径，不写死绝对路径）
 └── .review/           # 审查结果、diff 与审批记录（运行期产物）
@@ -512,7 +538,7 @@ node scripts/eda.js run --dir <project>.eprj3 --file export.js --pcb --save
 - [x] 工程数据路线拍板（本地 `.eprj3`）
 - [x] 仓库脚手架与记录归档
 - [x] 只读检查器（规则引擎部分，含 DFM/交付物检查）
-- [x] 改版 diff 生成与审批状态机（7 状态 + 哈希链，七套自检 34/28/66/23/46/87/42 项全通过，CI 自动跑）
+- [x] 改版 diff 生成与审批状态机（7 状态 + 哈希链，八套自检 34/28/66/23/46/87/42/50 项全通过，CI 自动跑）
 - [x] 写入白名单与快照/回滚骨架
 - [x] ≥3 个可运行测试案例（真实工程实跑）
 - [ ] LLM 语义审查层（需求一致性判定）
@@ -555,7 +581,10 @@ scripts/
 ├── verify.py                 # verify：客户端 DRC 复验（判定字段先算再落盘）
 ├── eda_cli.py                # lceda-pro CLI 通道：DRC 采集与 doctor 口径
 ├── pcb_silk.py               # DFM-SLK：只读解析 .epcb2，丝印压焊盘确定性判定（可独立运行）
-├── report.py                 # 证据 JSON → 单页 HTML 报告（只读，含待确认+审批时间线）
+├── pcb_dfm.py                # DFM 几何测量：线宽/间距/孔径/板边距（只读线索，判定仍归 DRC）
+├── interface_check.py        # 接口级确定性规则引擎：10 条网表拓扑/参数检查 + 证据卡片
+├── decap.py                  # 去耦建议（suggest-only）+ 安全手动清单
+├── report.py                 # 证据 JSON → 单页 HTML 报告（只读，含待确认+审批时间线+证据卡片）
 └── _drc_probe.js             # 客户端 DRC 探测（供 eda.js run 执行）
 tests/
 ├── case1.md ~ case4.md       # 四个可运行案例（case4 为 replacePart 实测）
@@ -566,6 +595,7 @@ tests/
 ├── silk_checks.py            # DFM-SLK + DFM 几何测量回归（46 项，纯本地无客户端）
 ├── cli_checks.py             # 独立 CLI + 安装自检回归（87 项）
 ├── plan_checks.py            # 执行能力标注/报告分区/防伪造（42 项，含报告分区三态与防 diff 伪造断言）
+├── interface_checks.py       # 接口级规则/证据卡片/stale 标记（50 项）
 └── evidence/                 # 运行证据（含成功链与各轮失败归档，JSON 文本）
 ```
 
@@ -640,6 +670,7 @@ python tests/apply_checks.py                                     # apply 白名�
 python tests/silk_checks.py                                      # DFM-SLK + DFM 几何测量回归（46 项，无需客户端）
 python tests/cli_checks.py                                       # 独立 CLI + 安装自检回归（87 项）
 python tests/plan_checks.py                                      # 执行能力标注/报告分区/防伪造（42 项）
+python tests/interface_checks.py                                 # 接口级规则 + 证据卡片 + stale 标记（50 项）
 python -m py_compile scripts/*.py jlc-review.py                   # 脚本语法（bash/Git Bash；PowerShell 不展开 *，需逐个列出）
 ```
 

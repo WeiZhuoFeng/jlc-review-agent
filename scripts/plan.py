@@ -104,6 +104,37 @@ def _manual_checklist(item: dict) -> list:
     return [str(s) for s in steps if s is not None]
 
 
+CARD_FIELDS = ('ruleId', 'net', 'designators', 'pins', 'expected', 'actual',
+               'signal', 'signalSource')
+
+
+def build_evidence_cards(inspect: dict) -> list:
+    """把接口级规则的命中转成**只读证据卡片**（不进 changes、不影响 diffHash）。
+
+    防伪造：inspect.json 是明文，必须重新校验
+      1) 证据六要素齐全（缺任一即丢弃）；
+      2) ruleId 属于 interfaceChecks.rules 中 status=fail 且 decision=deterministic-script
+         的条目（与引擎输出对齐，不能凭空造卡片）。
+    未通过的条目不进入审批流；advisory 规则永远不产出卡片。
+    """
+    ic = (inspect or {}).get('interfaceChecks') or {}
+    allowed = {r['ruleId'] for r in (ic.get('rules') or [])
+               if isinstance(r, dict)
+               and r.get('status') == 'fail'
+               and r.get('decision') == 'deterministic-script'}
+    if not allowed:
+        return []
+    cards = []
+    for c in ic.get('evidenceCards') or []:
+        if not isinstance(c, dict) or c.get('ruleId') not in allowed:
+            continue
+        if not all(c.get(f) for f in ('ruleId', 'net', 'designators',
+                                      'pins', 'expected', 'actual')):
+            continue
+        cards.append({k: c[k] for k in CARD_FIELDS if k in c})
+    return cards
+
+
 def build_changes(inspect: dict, proposal: dict | None) -> list:
     changes = []
 
@@ -181,6 +212,7 @@ def main(argv=None) -> int:
         raise SystemExit('没有可提议的变更：inspect 未给出可修项，且未提供 --proposal')
 
     digest = state.diff_hash(changes)
+    cards = build_evidence_cards(inspect)
     diff = {
         'stage': 'plan',
         'ts': now_iso(),
@@ -188,6 +220,8 @@ def main(argv=None) -> int:
         'basedOn': os.path.basename(args.inspect),
         'diffHash': digest,
         'changes': changes,
+        # 只读证据卡片：不参与 diffHash（只对 changes 求哈希），不进审批流、不写入工程。
+        'evidenceCards': cards,
     }
 
     os.makedirs(args.out, exist_ok=True)
@@ -210,7 +244,7 @@ def main(argv=None) -> int:
         '--state', 'plan', '--from', 'inspect', '--actor', args.actor,
         '--target-kind', 'project', '--target-ref', os.path.basename(diff['project'] or ''),
         '--diff-hash', digest,
-        '--note', '生成方案：%d 条变更' % len(changes),
+        '--note', '生成方案：%d 条变更 + %d 张只读证据卡片' % (len(changes), len(cards)),
     ])
     if rc != 0:
         raise SystemExit('写入 plan 状态失败')

@@ -607,3 +607,31 @@ lceda-pro session close --session <id> --destroy
 **最终验证**：七套全绿 schema 34 / state 28 / report 66 / apply 23 / silk 46 / cli 87 / plan 42；`py_compile` 全过；安装自检用真实仓库 + 临时 Skill 目录实跑 `ok:true`。CI 名称与 README 所有计数同步。
 
 **仍未做（边界不变）**：视频待本人录制；DSH 自动加载待新窗口实测；供应链需真实 BOM 快照；PCB 几何/丝印/板框直接编辑与 beta 写 API 复测需用户授权客户端；叠层/阻抗缺真实工程参数仍为 indeterminate。
+
+
+## 交接 14：接口级确定性规则 + 批准失效标记（2026-12-14）
+
+用户发回新一轮长评审，建议三条：P0 移植 8–10 条接口级规则、P1 字节级恢复+前后视觉对照、P2 批准失效上下文哈希。先核对现状并指出两处前提偏差，再按评审自己给的优先级做 P0 + P2，P1 只给接口约定不擅自动执行链路。
+
+**评审前提核对（不照单全收）**
+- 「当前检查链路已经在解析网表，工程量很小」不成立：只有可选 `--netlist` 喂给 `decap.py` 的极简结构（`parts/pins`），没有阻值/容值/引脚角色/器件类型。P0 的真实工程量在**扩展网表契约**。
+- 「审批拒绝分支」不成立：本项目是「先批准后写入 + 失败自动全量回滚」，没有 traceforge 那种「agent 回合已写 → 用户 reject」的状态；且 `.eprj3` 不是 KiCad 文本格式，做不了文本 diff 与高亮渲染。P1 需先变更「拒绝」语义，属执行链路改动，暂不动。
+- P2 与架构最契合：schema 是 `additionalProperties:false` + `schemaVersion=1.0.0` 不兼容升版契约，新字段必须可选（复用 `environment` 模式）。
+
+**P0：10 条接口级确定性规则**
+- 新增 `rules/interface.json`：10 条规则（I2C 上拉、复位上拉、复位接死电平、BOOT 悬空、晶振负载电容、UART 交叉、USB-C CC、SWD 对、CAN 终端、ESD），含阈值、decision、证据六要素契约与 netlist 可选字段约定（`pinRoles/value/type/params`），旧 netlist 结构向后兼容。
+- 新增 `scripts/interface_check.py`：纯标准库网表索引（net→引脚成员、角色索引、悬空引脚单独索引）、`parse_value` 支持 10k/4.7K/22pF/100nF 等、9 类检查实现。**每条命中必须带齐 `ruleId/net/designators/pins/expected/actual`**，缺任一即丢弃并降级 `indeterminate`；信息不足（缺阻值/容值/引脚语义）同样降级，绝不误报 fail；advisory 规则不产卡片。
+- `check_project.py` 加 `--interface-rules` / `--no-interface`，有 `--netlist` 时采集 `interfaceChecks` 并落 `interface-checks.json`（附 sha256）；无网表显式 `indeterminate`。顶层 status 仍只由客户端 DRC 决定。
+- `plan.py` 新增 `build_evidence_cards()`：复校 ruleId 白名单（须是引擎输出中 `fail` 且 `deterministic-script`）与六要素，通过的卡片写入 diff 的**独立只读字段 `evidenceCards`**，不进 `changes`、不影响 `diffHash`、不参与写入。`report.py` 新增 `render_evidence_cards()` 与待确认降级项、时间线展示 `contextHash`。
+- 自查修复：初版 `Index` 会跳过「pinRoles 标了但无网络」的引脚，导致 BOOT 悬空规则永远检不到；改为 pins 与 pinRoles 并集建索引，悬空成员只进 roles 不进 by_net，并在各规则里跳过空网络。
+
+**P2：批准失效的上下文哈希标记**
+- `.review/decision-log.schema.json` 增加**可选** `contextHash`（`sha256:<64hex>`），不进 `entry.required`、不动 `schemaVersion`，历史日志无此字段仍合法；纳入 `entryHash` 后篡改会破坏哈希链。
+- `state.py` 新增 `context_hash()`（工程 `.esch2/.epcb2/.json` + `rules/*.json` 内容摘要）、`context_status()`（`verifiable`/`stale`）；append 写 `apply` 条目时落锚点；`check` 输出 `currentContextHash/staleCount/staleApprovals`；新增 `context` 子命令。
+- **诚实边界**：`stale` 只建议重新确认，不改变链合法性、不强制撤销；工程目录不可定位时 `currentContextHash=null` 且 `verifiable:false`，不误报失效。报告只展示当时的上下文哈希，不自行判定失效。
+
+**P1（未实现，接口约定）**：若后续要做，需要 ① 定义「拒绝」入口（目前只有 approve 门禁拒绝与 apply 失败回滚）；② 恢复函数返回 `restored: byte-exact | partial`，partial 需按快照与当前文件的逐字节差异判定"用户手动修改"并保留；③ 前后对比图需外部渲染来源（客户端截图或导出），`.eprj3` 无文本 diff。这三项都要动执行链路语义，需用户确认后再做。
+
+**回归**：新增 `tests/interface_checks.py`（50 项），CI 加第 8 套；selftest 的 TEST_SUITES 同步。README 原有一句「不声称覆盖接口级规则集、不是确定性规则引擎」已不真实，改为「只移植 10 条，不声称覆盖官方 55 条全集」；能力矩阵、判定口径表、路线图、文件树、自检命令与所有计数同步（八套：`34/28/66/23/46/87/42/50`）。`SKILL.md` 判定口径表补接口级行。
+
+**仍未做**：视频、DSH 新窗口实测、供应链真实快照、P1 字节级恢复与视觉对照、PCB beta 写 API 复测（需用户授权客户端）。

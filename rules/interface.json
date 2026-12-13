@@ -1,0 +1,117 @@
+{
+  "schemaVersion": "1.0.0",
+  "description": "接口级确定性规则表：网表层面的拓扑/参数检查，不需要几何信息、不需要 LLM。只放规则定义、阈值与证据契约，不放任何具体工程的检查结果。",
+  "netlistContract": {
+    "note": "接口级检查需要比 decap.py 最小网表更多的信息。以下字段全部【可选】，旧 netlist（parts[].designator/device/pins）仍合法，不受影响。",
+    "parts[].value": "标称值字符串，如 10k / 4.7K / 22pF / 100nF / 1uF；解析器支持 k/M/u/n/p 后缀",
+    "parts[].type": "器件类别：resistor / capacitor / crystal / connector / ic / esd / other；缺省时按 designator 前缀与 device 推断",
+    "parts[].params": "已解析的数值对象：resistance(单位 ohm)、capacitance(单位 farad)；优先于 value 字符串",
+    "parts[].pinRoles": "引脚号 -> 功能名（如 1: SDA、2: TX、3: BOOT0），用于需要引脚语义的规则",
+    "parts[].pins": "引脚号 -> 网络名（原有字段，必填语义不变）"
+  },
+  "units": {
+    "resistance": "ohm",
+    "capacitance": "farad"
+  },
+  "decisionPolicy": {
+    "deterministic": "deterministic-script",
+    "advisory": "advisory",
+    "rule": "deterministic-script 的 fail 可作为问题依据；advisory 仅作线索，不构成不通过。两者都不写工程、不进 diff.changes。",
+    "noEvidence": "每条命中必须带齐 evidenceFields，缺任一字段即降级为 indeterminate 并进入待确认，绝不生成证据卡片、绝不进审批流。",
+    "indeterminate": "网表未提供、字段不足、无法解析单位或无法确定引脚语义时输出 indeterminate / not-applicable，不得默认通过。",
+    "authority": "local-script（网表拓扑/参数）；与客户端 DRC 的判定互不替代。"
+  },
+  "evidenceFields": ["ruleId", "net", "designators", "pins", "expected", "actual"],
+  "defaults": {
+    "pullupMinOhm": 1000,
+    "pullupMaxOhm": 10000,
+    "loadCapMinF": 1.2e-11,
+    "loadCapMaxF": 2.2e-11,
+    "terminationOhm": 120,
+    "terminationTolerance": 0.1
+  },
+  "rules": [
+    {
+      "id": "IFACE-I2C-PULLUP",
+      "name": "I2C 总线上拉电阻",
+      "check": "pullup",
+      "signals": ["SDA", "SCL"],
+      "decision": "deterministic-script",
+      "note": "存在 I2C 信号网络时，该网络必须经电阻上拉到电源网，阻值在阈值区间内。"
+    },
+    {
+      "id": "IFACE-RESET-PULLUP",
+      "name": "复位网络上拉电阻",
+      "check": "pullup",
+      "signals": ["RESET", "NRST", "RST", "RST_N", "NRESET"],
+      "decision": "deterministic-script",
+      "note": "复位网络必须有上拉电阻（或复位 IC 内部上拉），否则状态不确定。"
+    },
+    {
+      "id": "IFACE-RESET-TIED",
+      "name": "复位脚禁止直接接死电平",
+      "check": "tied-rail",
+      "signals": ["RESET", "NRST", "RST", "RST_N", "NRESET"],
+      "decision": "deterministic-script",
+      "note": "复位网络不得直接连到 GND/VCC 等电源/地网，中间必须有电阻、按键或复位 IC。"
+    },
+    {
+      "id": "IFACE-BOOT-FLOAT",
+      "name": "BOOT 配置脚不得悬空",
+      "check": "float",
+      "signals": ["BOOT", "BOOT0", "BOOT1"],
+      "decision": "deterministic-script",
+      "note": "标为 BOOT 的引脚必须有明确网络连接；悬空会导致启动模式随机。"
+    },
+    {
+      "id": "IFACE-XTAL-LOAD",
+      "name": "晶振负载电容",
+      "check": "xtal-load",
+      "decision": "deterministic-script",
+      "note": "晶体两端各需一只负载电容接地，容值须落在配置区间（默认 12–22pF）。"
+    },
+    {
+      "id": "IFACE-UART-CROSS",
+      "name": "UART TX/RX 交叉检查",
+      "check": "uart-cross",
+      "decision": "deterministic-script",
+      "note": "两个器件之间的 UART 连接必须 TX→RX、RX→TX；同向连接（TX-TX / RX-RX）报错。需 pinRoles 提供引脚语义。"
+    },
+    {
+      "id": "IFACE-USBC-CC",
+      "name": "USB-C CC Rp/Rd",
+      "check": "usbcc-cc",
+      "signals": ["CC1", "CC2"],
+      "decision": "deterministic-script",
+      "note": "CC1/CC2 必须有正确的 Rp（Source，上拉）或 Rd（Sink，下拉）电阻；缺引脚语义时标 indeterminate。"
+    },
+    {
+      "id": "IFACE-SWD-PAIR",
+      "name": "SWD 调试对完整性",
+      "check": "swd-pair",
+      "signals": ["SWDIO", "SWCLK"],
+      "decision": "deterministic-script",
+      "note": "出现 SWDIO 或 SWCLK 时必须成对存在，否则调试接口不完整。"
+    },
+    {
+      "id": "IFACE-CAN-TERM",
+      "name": "CAN / RS-485 终端电阻",
+      "check": "termination",
+      "signals": ["CANH", "CANL", "RS485_A", "RS485_B"],
+      "decision": "advisory",
+      "note": "差分总线建议有 120Ω 终端；仅作线索，缺信息不报失败。"
+    },
+    {
+      "id": "IFACE-ESD",
+      "name": "连接器数据线 ESD 保护",
+      "check": "esd",
+      "decision": "advisory",
+      "note": "外露连接器的数据线建议有 ESD 器件；需 type=connector / type=esd 标注，否则 indeterminate。"
+    }
+  ],
+  "forbiddenInThisFile": [
+    "任何具体工程的违规计数或结论",
+    "任何机器或仓库绝对路径",
+    "未经标注来源的行业标准数值"
+  ]
+}
