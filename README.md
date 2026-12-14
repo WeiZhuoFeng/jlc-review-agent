@@ -28,7 +28,6 @@
 | 6 | 平台无关：同一份 SKILL.md 跨宿主可用 | 不调用宿主专有 API、无机器绝对路径 | ✅ 完成 | [SKILL.md](skills/review/SKILL.md) 第 7 节 |
 | 7 | 开源交付物：公开仓库 + 连续 commit + 中文 README + ≥3 案例 | 仓库公开、从立项起连续 commit、README 含安装/运行/预期、3 案例可跑 | ✅ 完成（自 2026-12-08 立项起连续 commit；数量随迭代增长，详见 git log） | 本文件、[DEVLOG.md](DEVLOG.md)、[tests/](tests/) |
 | 8 | 模型验证：基于 DSH（DeepSeek）运行全部案例 | 记录模型版本、运行命令与结果 | ✅ 完成（DeepSeek-V4.1-Flash） | [三个案例](#测试案例与预期结果)、DEVLOG.md |
-| 9 | 演示视频 | 展示项目结构、检查能力、审批门禁与已知限制 | 🟡 分镜已入库，待本人录制 | [验收与交付指引](#验收与交付指引需本人环境配合的两项) |
 
 > 目标 1 核心闭环已打通，唯一未实装的 `sch.fixNetLabel`（另 `sch.addDecap` 仅建议）如实列为已知限制；目标 2 的五项判定依据齐备，其中供应链/叠层缺真实输入时按规则输出 `indeterminate`（**有判定依据但不猜测**，非失败、非隐瞒），详见「已知限制」。其余目标均可按表中证据核验。
 
@@ -194,8 +193,8 @@ lceda-pro open --path <你的工程>.eprj3
 lceda-pro doctor        # 期望 ok:true / connected:true / versionMatch:true
 # 具体检查命令见「审查 Skill → 运行」，按你的工程路径替换参数
 python tests/schema_checks.py .review/decision-log.schema.json   # 34 项断言
-python tests/state_checks.py                                     # 28 项状态/门禁/环境上下文/时间戳用例
-python tests/report_checks.py                                    # 88 项报告回归断言（含前后证据对照卡片）
+python tests/state_checks.py                                     # 32 项状态/门禁/环境上下文/时间戳/根因回溯用例
+python tests/report_checks.py                                    # 89 项报告回归断言（含前后证据对照卡片 + 根因展示）
 python tests/apply_checks.py                                     # 23 项 apply 回归
 python tests/silk_checks.py                                      # 46 项 DFM-SLK 回归（无需客户端）
 python tests/cli_checks.py                                       # 87 项独立 CLI（路由/防后门/help/端到端）
@@ -203,14 +202,15 @@ python tests/plan_checks.py                                      # 61 项执行�
 python tests/interface_checks.py                                 # 50 项接口级规则/证据卡片/stale 标记回归
 python tests/pcb_ops_checks.py                                   # 59 项三个 PCB op/落盘判据/防伪造回归
 python tests/restore_checks.py                                   # 34 项失败回滚三方比对/用户修改保留/字节级判据回归
-python install/selftest.py --run-tests                            # 安装自检（含以上十套 + Skill/指针/规则校验，输出 ok:true）
+python tests/evidence_gate_checks.py                              # 28 项证据引用门禁/无引用降级/不进审批流回归
+python install/selftest.py --run-tests                            # 安装自检（含以上十一套 + Skill/指针/规则校验，输出 ok:true）
 ```
 
 #### CI 覆盖范围（自动）与需本地客户端的环境（手动）
 
 | 范围 | 脚本 | 是否需嘉立创客户端 | 运行方式 |
 |---|---|---|---|
-| 结构/状态机/apply/报告/丝印/CLI/方案标注/接口级规则/PCB op/失败恢复 | 上面 10 套 `tests/*_checks.py` | ❌ 不需要（纯标准库 + 本地文件） | **CI 强制**：push/PR 到 `main` 时由 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) 自动跑；本地也可手动跑 |
+| 结构/状态机/apply/报告/丝印/CLI/方案标注/接口级规则/PCB op/失败恢复/证据门禁 | 上面 11 套 `tests/*_checks.py` | ❌ 不需要（纯标准库 + 本地文件） | **CI 强制**：push/PR 到 `main` 时由 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) 自动跑；本地也可手动跑 |
 | 真实 EDA 落盘（setNoConnect/importChanges/replacePart） | `tests/case1.md` ~ `case4.md` | ✅ 需要 `lceda-pro` + 官方 bridge | **手动**：客户端环境不具备，CI 不跑；实测数字见各 case 文档与 `tests/evidence/` |
 
 丝印、DFM 几何与 `pcb_ops_checks.py` 共用已入库的 `examples/li-ion-555-breathing.eprj3` 作 fixture（其 PCB 的 sha256 已作为断言写进 `silk_checks.py`，与历史 `case5` 为同一份），CI checkout 后能真跑 46/59 项，不会静默跳过造成假绿。新增的第 9 套用 fake 会话验证「API 返回成功但磁盘没变」必须报错，并用变异测试确认断言不是恒真；真实客户端端到端证据归档在 `tests/evidence/pcb-ops-unlock-2026-12-14/`，CI 不跑客户端。
@@ -254,9 +254,29 @@ python install/selftest.py --run-tests                            # 安装自检
 | 交付物 | 扩展名/容器格式一致性检查 | 确定性脚本 | — |
 | 叠层与阻抗 | `rules/stackup.json` 声明目标与所需证据 | **待人工确认**（数据不足时如实报 indeterminate） | 不自动填叠层/算阻抗 |
 | 供应链 | `rules/supply-chain.json` | **快照为空，不推荐料号** | 候选料号推荐、替代料都不做 |
-| 接口级电气规则（I2C/复位/BOOT/晶振/USB-C CC…） | 无确定性规则；交给 LLM 语义层按上下文分析 | 语义判断（非确定性），结论需人工确认 | **不承诺覆盖官方 Skill 的 55 条**；需要时可把官方 `easyeda-schematic-review-skill` 作为前置检查层与本作品串联（本作品专注"发现问题后的安全改版闭环"） |
+| 接口级电气规则（I2C/复位/BOOT/晶振/USB-C CC…） | `rules/interface.json` + `scripts/interface_check.py` 已实装 10 条确定性规则（需 `--netlist`） | 确定性（网表拓扑/参数），证据卡片六要素齐全才进报告 | **不承诺覆盖官方 Skill 的 55 条**；需要时可把官方 `easyeda-schematic-review-skill` 作为前置检查层与本作品串联（本作品专注"发现问题后的安全改版闭环"） |
 
 > 这张表是"查了什么/没查什么"的诚实清单：本作品的差异化在**可写入 + 审批门禁 + 回滚**，不在规则条数；确定性覆盖面刻意做窄、做实， wider 的语义问题如实标为待确认。
+
+### 生态定位：官方只读审查 → 本 Agent 可执行下游（2026-12 核实）
+
+> 结论先行：**不与官方审查 Skill 在"规则条数"上竞争**。本作品定位为官方只读审查的**可执行下游**——官方负责"查得全、报得准"，本作品负责"发现问题后能安全地改并复验"。两者串联，而非互相替代。
+
+2026-12-14 对照一手来源核实（非二手传闻）：
+
+| 生态项目 | 定位（一手来源核实） | 与本作品关系 |
+|---|---|---|
+| 官方 `easyeda-schematic-review-skill`（github.com/easyeda） | 只读原理图审查：55 条确定性规则 + 证据驱动的 AI review + HTML 报告+标注截图；**明令不写工程**；每条 finding 必须引用 uid/pin/net/property/drc/bom，无引用被拒 | **上游**：建议先跑它做全面只读审查；其"证据强制"原则已被本作品 `evidence_gate.py` 采纳（见下） |
+| `easyeda-agent`（CLI/Skill/MCP + EdaDesk Desktop） | 全栈 AI 自动化：建库、原理图、PCB 布局布线、检查；**审查不是其核心叙事** | 方向不同：它做"自动化生成"，本作品做"人在回路的安全改版闭环" |
+| `copper-pilot`（CLI/MCP） | `ask`（只读）/`plan`（只提议不应用）/`run`（才写）+ Manual/Auto/YOLO 审批门禁 | **同构佐证**：其审批模型与本作品 `inspect→plan→apply` 高度一致，说明"可写入 + 审批门禁"是被生态验证的方向 |
+| `DRCY`（ACM 10.1145/3786335.3813218）、`Werkon`（ACM 10.1145/3829333.3847927） | 学术/大厂产物：多智能体逐引脚读数据手册做语义审查、evidence-guided backtracking；重资产、需外部数据管线 | **不照搬**：本作品零 LLM 依赖、离线可复现；只借鉴"证据可验证""根因可回溯"理念（对应 `evidence_gate.py` 与 `triggeredBy`） |
+
+**据此作出三条边界决定**（避免为了对标而过度承诺）：
+1. **不引入 LLM 语义层**：本作品的核心取舍是离线、确定性、零 token 成本、可复现。语义判断交给官方 Skill 或人工，本作品不重复建设。
+2. **不做数据手册规格核对**：那是 DRCY 式外部数据管线的重活（评审自身也建议后置）；本作品的"审查深度"止于确定性拓扑/参数与证据引用门禁。
+3. **采纳两条可落地内核**：① 官方"无引用 finding 被拒"→ 本作品 `scripts/evidence_gate.py` 把无机器可验证引用的 finding 降级为 `info`/`open_question` 且不进审批流；② Werkon 根因回溯 → decision-log 的 `triggeredBy` 字段让 verify 失败可指向触发它的 apply 审批（一步回溯，不建完整依赖图）。
+
+> 演示视频不在本仓库交付、也不在 GitHub README 展示，由作者自行处理赛事视频材料。
 
 ### 能力路线图（哪些会从 ⚠️ 变 ✅）
 
@@ -421,22 +441,9 @@ python -c "import json,sys; d=json.load(open(sys.argv[1],encoding='utf-8')); pri
 
 > 若不用 GPG，`git commit --allow-empty -m "approve(diff): $EH"` 也能留下平台侧时间戳；但无签名的 commit 作者可伪造，强度低于 `-S`。锚定是把"链内哈希"绑到"链外信用"，不是给哈希链加密钥。
 
-## 验收与交付指引（需本人/环境配合的两项）
+## 验收与交付指引（需本人环境配合的一项）
 
-### 演示视频（验收表第 9 项，待录）
-
-目标：3 分钟内让评审看到「核心闭环如何跑通」，重点是可信证据而非口播。建议分镜（录屏工具任选，OBS / 系统自带均可）：
-
-| 段落 | 画面 | 时长 |
-|---|---|---|
-| 1. 项目结构 | `git log --oneline -5` + `ls`，展示连续 commit 与目录 | 20s |
-| 2. 检查 | `python jlc-review.py check --project examples/li-ion-555-breathing.eprj3 …` 输出 `inspect.json`，指出 `dfmSilk` 真阳性 | 40s |
-| 3. 方案与提前标注 | 打开 HTML 报告「三、改版方案」，展示「可自动修复 / 需手动」分区 | 30s |
-| 4. 审批门禁 | 演示未批准直接 apply 被拒；再由人写 `approve`（`human:`）落盘，展示 `environment` 字段与 diffHash | 40s |
-| 5. 改版与复验 | `apply` 落盘前后 `sha256`/`size` 对比 → `verify` 拿到 `passed:true` | 40s |
-| 6. 已知限制 | 能力矩阵一屏：2 个非写入 op + 明确排期 | 10s |
-
-要点：录屏中把 `tests/evidence/case3/report.html` 打开停留几秒，比念数字更有说服力；如实展示 `indeterminate`/`aborted` 的正确行为，不要剪掉。
+> 演示视频不在本仓库交付、也不在 GitHub README 中展示，由作者自行处理赛事视频材料。
 
 ### DSH 自动加载行为实测（消除"装好了用不了"）
 
@@ -589,14 +596,15 @@ scripts/
 ├── pcb_dfm.py                # DFM 几何测量：线宽/间距/孔径/板边距（只读线索，判定仍归 DRC）
 ├── silk_avoid.py             # pcb.silkAvoid：本地确定性平移封装内丝印 + detect 复检（最小 diff）
 ├── interface_check.py        # 接口级确定性规则引擎：10 条网表拓扑/参数检查 + 证据卡片
+├── evidence_gate.py          # 证据引用门禁：无机器可验证引用的 finding 降级、不进审批流
 ├── decap.py                  # 去耦建议（suggest-only）+ 安全手动清单
 ├── report.py                 # 证据 JSON → 单页 HTML 报告（只读，含待确认+审批时间线+接口证据卡片+前后证据对照卡片）
 └── _drc_probe.js             # 客户端 DRC 探测（供 eda.js run 执行）
 tests/
 ├── case1.md ~ case4.md       # 四个可运行案例（case4 为 replacePart 实测）
 ├── schema_checks.py          # 审批链 schema 结构断言（34 项）
-├── state_checks.py           # 状态机/门禁/环境上下文/时间戳 28 个正反用例
-├── report_checks.py          # 报告诚信/健壮性回归（88 项，含丝印/DFM 渲染 + 前后证据对照卡片；执行能力分区断言在 plan_checks）
+├── state_checks.py           # 状态机/门禁/环境上下文/时间戳/根因回溯 32 个正反用例
+├── report_checks.py          # 报告诚信/健壮性回归（89 项，含丝印/DFM 渲染 + 前后证据对照卡片 + 根因展示；执行能力分区断言在 plan_checks）
 ├── apply_checks.py           # apply 白名单/replacePart 回归（23 项）
 ├── silk_checks.py            # DFM-SLK + DFM 几何测量回归（46 项，纯本地无客户端）
 ├── cli_checks.py             # 独立 CLI + 安装自检回归（87 项）
@@ -604,6 +612,7 @@ tests/
 ├── interface_checks.py       # 接口级规则/证据卡片/stale 标记（50 项）
 ├── pcb_ops_checks.py         # 三个 PCB 解锁 op + 落盘判据 + 防伪造（59 项）
 ├── restore_checks.py         # 失败三方比对恢复 + 用户修改保留 + 字节级判据（34 项）
+├── evidence_gate_checks.py   # 证据引用门禁/无引用降级/不进审批流（28 项）
 └── evidence/                 # 运行证据（含成功链与各轮失败归档，JSON 文本）
 ```
 
@@ -672,8 +681,8 @@ python scripts/verify.py --log tests/evidence/decision-log.json \
 
 ```bash
 python tests/schema_checks.py .review/decision-log.schema.json   # 约束 schema 结构（34 项断言）
-python tests/state_checks.py                                     # 状态机/门禁/环境上下文/时间戳（28 项）
-python tests/report_checks.py                                    # 报告诚信/健壮性回归（88 项，含前后证据对照卡片）
+python tests/state_checks.py                                     # 状态机/门禁/环境上下文/时间戳/根因回溯（32 项）
+python tests/report_checks.py                                    # 报告诚信/健壮性回归（89 项，含前后证据对照卡片 + 根因展示）
 python tests/apply_checks.py                                     # apply 白名单/replacePart 回归（23 项）
 python tests/silk_checks.py                                      # DFM-SLK + DFM 几何测量回归（46 项，无需客户端）
 python tests/cli_checks.py                                       # 独立 CLI + 安装自检回归（87 项）
@@ -681,6 +690,7 @@ python tests/plan_checks.py                                      # 执行能力�
 python tests/interface_checks.py                                 # 接口级规则 + 证据卡片 + stale 标记（50 项）
 python tests/pcb_ops_checks.py                                   # 三个 PCB op + 落盘判据 + 防伪造（59 项）
 python tests/restore_checks.py                                   # 失败三方比对恢复 + 用户修改保留 + 字节级判据（34 项）
+python tests/evidence_gate_checks.py                              # 证据引用门禁/无引用降级/不进审批流（28 项）
 python -m py_compile scripts/*.py jlc-review.py                   # 脚本语法（bash/Git Bash；PowerShell 不展开 *，需逐个列出）
 ```
 

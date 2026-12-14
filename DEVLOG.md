@@ -717,3 +717,18 @@ lceda-pro session close --session <id> --destroy
 **回归**：`tests/report_checks.py` 66→88 项，新增 5 组用例覆盖对齐展示、来源措辞、同名 op 不错配、畸形字段、完整 HTML 集成与七/八节编号。十套全绿：`34/28/88/23/46/87/61/50/59/34`；py_compile 全过。用 case3 真实证据（转录来源）生成 `_review_tmp/visual-contrast-demo/report.html` 核对：卡片标题/非截图声明/转录诚信/真实 op 对齐/真实 size 对/改后复验全部到位，未误标 apply-runtime。
 
 **仍未做（边界不变）**：方案 B/C、视频录制、DSH 新窗口自动加载实测、真实 BOM/叠层快照、`edgeFit`/`keepout` 自动算法。
+
+## 交接 19：生态核实 + 三项高杠杆改进（2026-12-14 23:10–）
+
+**背景**：用户贴入一份基于「2026-12 生态新动向」的长评审，建议 P0 证据字段强制化 / P1 根因回溯 / P1 分层+LLM / P2 生态定位 / P2 datasheet 核对。用户明确「演示视频不用在 GitHub 中演示」，并要求先核实再动手。
+
+**一手核实（WebSearch → 官方仓库/论文）**：官方 `easyeda-schematic-review-skill`（github.com/easyeda）55 规则、只读、证据强制、P0–P3、HTML+截图 ✅；`easyeda-agent`（CLI/Skill/MCP+EdaDesk）全栈自动化 ✅；`copper-pilot` 分 concern + `ask/plan/run` 审批门禁 ✅（与本作品 inspect→plan→apply 同构）；`DRCY`（ACM 10.1145/3786335.3813218）与 `Werkon`（ACM 10.1145/3829333.3847927）为学术/大厂重资产 ✅。**一处存疑**：评审称「traceforge-pcb 9 阶段按 concern 分工」未核实到一手来源（搜到的 traceforge 是 KiCad 布线/Mach-O 工具，「9 阶段」在 mteichtahl/trace、「分 concern」是 copper-pilot 特征），判定为归因混淆，不写进项目文档。
+
+**关键纠偏**：评审 P0 前提「强化 LLM 输出约束」在本项目不成立——`scripts/` 零 LLM 调用（grep 实证，仅注释提到"不调用 LLM/不得由 LLM 自选"），`check_project.py` 是纯确定性脚本。评审想要的内核「无引用 finding 不进审批流」已在接口规则层实现（六要素证据卡片）。据此把 P0 **重定位**为确定性 finding 的引用门禁，并**重排优先级**：triggered_by 回溯 > 生态定位 > 证据门禁；分层+LLM（与零 LLM 核心冲突）、datasheet 核对（依赖外部数据管线，评审自身也建议后置）本轮不做。
+
+**落地三项**：
+1. **triggeredBy 根因回溯**（schema+state.py+verify.py+report.py）：decision-log entry 加可选 `triggeredBy`（指向链上已存在 id，纳入 entryHash，不进 required、不升 schemaVersion、不新增状态）；`state.py append --triggered-by` 校验 id 存在且非自身；`verify.py` 复验失败时回溯最近 apply 条目 id，写入 verify.json + verify/inspect 两条记录的 note 与字段（通过路径不写）；report 时间线展示。**不改状态机**（verify 失败仍 verify→inspect）。端到端实测：失败路径双条回溯、链 check exit=0、通过路径不回溯。
+2. **README 生态定位**：新增「官方只读审查 → 本 Agent 可执行下游」小节，基于一手核实；明确三条边界（不引 LLM / 不做 datasheet / 只采纳"证据强制+根因回溯"两内核）。顺手修正规则覆盖表里"接口级规则交给 LLM 语义层"的过时描述（已实装 10 条确定性规则）。**演示视频从 README 删除**：撤掉验收表第 9 行与整个演示视频小节，章节改「需本人环境配合的一项」，注明视频不在仓库交付/不在 GitHub 展示，由作者自行处理。DEVLOG 历史条目保留（追加式日志不改写历史），`DSH交接/05-演示视频录制脚本.md` 保留在工作区供本地录制。
+3. **evidence_gate.py 证据门禁**：纯确定性、只读；`audit()` 扫 deliverables.findings，逐条查机器可验证引用字段（uid/file/pin/net/property/drc/bom/ruleId…，对齐官方 Skill），无引用降为 `info`+`open_question`；`check_project.collect_deliverables` 给 finding 补 `evidence_ref={kind:file,value:...}`；`plan.build_changes` 消费 `supported_finding_keys()`，无引用 finding 不派生改版 op——「无引用不进审批流」落到真实链路，不是空转脚本。新增第 11 套 `tests/evidence_gate_checks.py`（28 项）。
+
+**回归**：十一套全绿 `34/32/23/89/46/87/61/50/59/34/28`，py_compile 全过；selftest --run-tests 11 套回归项全 PASS（overall ok:false 仅因本机用户级 Skill 目录未安装，与代码无关）。CI/selftest/README 计数同步（state 28→32、report 88→89、十套→十一套）。

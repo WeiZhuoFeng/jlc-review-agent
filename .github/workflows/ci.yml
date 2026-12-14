@@ -1,6 +1,6 @@
 name: regression
 
-# 纯本地回归门禁：十套自检脚本都不依赖嘉立创客户端 / bridge / 网络。
+# 纯本地回归门禁：十一套自检脚本都不依赖嘉立创客户端 / bridge / 网络。
 # 项数以各脚本实跑输出为准（README「自检命令」为唯一来源）。
 # 真实 EDA 落盘验证（tests/case*.md）需 lceda-pro，不在此 workflow 内，见 README「CI 覆盖范围」。
 on:
@@ -24,13 +24,13 @@ jobs:
       - name: schema（decision-log 结构，34 项）
         run: python tests/schema_checks.py .review/decision-log.schema.json
 
-      - name: state（状态机 + 哈希链 + 环境上下文 + 时间戳，28 项）
+      - name: state（状态机 + 哈希链 + 环境上下文 + 时间戳 + 根因回溯，32 项）
         run: python tests/state_checks.py
 
       - name: apply（白名单 + replacePart + decap，23 项）
         run: python tests/apply_checks.py
 
-      - name: report（HTML 报告渲染，66 项）
+      - name: report（HTML 报告渲染 + 前后对照卡片 + 根因展示，89 项）
         run: python tests/report_checks.py
 
       - name: silk（DFM-SLK + DFM 几何测量，46 项）
@@ -50,3 +50,6 @@ jobs:
 
       - name: restore（失败三方比对恢复 + 用户修改保留 + 字节级判据，34 项）
         run: python tests/restore_checks.py
+
+      - name: evidence_gate（无引用 finding 降级 + 不进审批流，28 项）
+        run: python tests/evidence_gate_checks.py

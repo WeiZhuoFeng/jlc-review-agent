@@ -155,7 +155,15 @@ def build_changes(inspect: dict, proposal: dict | None) -> list:
                 change['whyNotAuto'] = str(item.get('whyNotAuto') or DEFAULT_DECAP_WHY)
             changes.append(change)
 
+    # 证据引用门禁（P0 重定位版）：从 inspect 派生的 finding 必须携带
+    # 机器可验证引用（file/uid/net/...），无引用者降级为 open_question，
+    # 不为其派生改版 op——即"无引用不进审批流"。这是确定性检查，
+    # 不是"LLM 输出约束"（本项目零 LLM 依赖）。
+    import evidence_gate
+    allowed_findings = evidence_gate.supported_finding_keys(inspect)
     for finding in (inspect.get('deliverables') or {}).get('findings', []):
+        if id(finding) not in allowed_findings:
+            continue
         rule = DERIVED.get(finding.get('issue'))
         if not rule:
             continue

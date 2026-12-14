@@ -394,6 +394,16 @@ def cmd_append(args) -> int:
         entry['approvedBy'] = args.approved_by
     if args.approval_source:
         entry['approvalSource'] = args.approval_source
+    if args.triggered_by:
+        # 根因回溯指针：必须指向链上已存在的条目 id，防止瞎填一个不存在/未来的 id。
+        # 可选字段，不新增状态、不改变合法转换表；纳入 entryHash（下方统一计算）。
+        known_ids = {e.get('id') for e in entries}
+        if args.triggered_by not in known_ids:
+            raise SystemExit('--triggered-by=%r 不在链上（已知 id: %s）'
+                             % (args.triggered_by, ', '.join(sorted(str(x) for x in known_ids))))
+        if args.triggered_by == entry['id']:
+            raise SystemExit('--triggered-by 不得指向自身')
+        entry['triggeredBy'] = args.triggered_by
 
     if not transition_allowed(schema, frm, args.state):
         raise SystemExit('非法状态转换 %r -> %r（见 x-stateTransitions）' % (frm, args.state))
@@ -495,6 +505,9 @@ def build_parser() -> argparse.ArgumentParser:
     a.add_argument('--evidence', action='append', default=None)
     a.add_argument('--approved-by', default=None)
     a.add_argument('--approval-source', default=None)
+    a.add_argument('--triggered-by', default=None,
+                   help='根因回溯：指向链上已存在条目的 id（verify 失败时指向触发它的 apply 条目）；'
+                        '可选，不新增状态、不改变转换表')
     a.set_defaults(func=cmd_append)
 
     c = sub.add_parser('check', help='校验只追加与哈希链')

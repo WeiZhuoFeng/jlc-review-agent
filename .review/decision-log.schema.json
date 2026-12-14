@@ -182,6 +182,11 @@
           "type": "string",
           "pattern": "^sha256:[0-9a-f]{64}$",
           "description": "apply 条目的依赖上下文哈希：批准当时的工程关键文件（sch/pcb/design.json 等）与规则表（rules/*.json）内容摘要。用于【批准失效标记】：state.py check 会重算当前上下文并与历史批准比对，不一致时标注 stale（建议重新确认），但不强制撤销、不改变链合法性。字段【可选】且不进 entry.required——历史日志无此字段属正常，设为必填会对 schemaVersion=1.0.0 构成不兼容变更。纳入 entryHash，篡改会破坏哈希链。不是身份认证，也不防有权重写整条链。"
+        },
+        "triggeredBy": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{3,32}$",
+          "description": "根因回溯指针：本条记录由哪个上游审批/检查条目触发（填其 id，如 e004）。verify 失败时由 scripts/verify.py 自动指向最近的 apply 条目 id，配合 note 提示『此前批准的 op 复验未通过，相关批准可能需重新评估』。字段【可选】且不进 required——历史日志与无上游的记录无此字段属正常，不升 schemaVersion。纳入 entryHash，篡改会破坏哈希链。state.py append 校验它必须指向链上已存在的条目 id，但不新增状态、不改变 x-stateTransitions（verify 失败仍走 verify→inspect）。只做一步回溯标注，不实现完整依赖图，也不代表自动撤销批准。"
         }
       },
       "allOf": [

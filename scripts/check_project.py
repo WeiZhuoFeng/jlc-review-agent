@@ -211,6 +211,9 @@ def collect_deliverables(project: str) -> dict:
                 'file': name, 'issue': 'extension-mismatch',
                 'detail': '内容为 ZIP/xlsx 容器却使用 .csv 扩展名',
                 'severity': 'high',
+                # 机器可验证引用： evidences_gate 用它在审批前确认每条 finding
+                # 指向真实存在的交付物文件；无引用的条目不进审批流。
+                'evidence_ref': {'kind': 'file', 'value': name},
             })
     return {'checked': True, 'findings': findings}
 

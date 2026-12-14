@@ -397,6 +397,19 @@ def test_change_evidence_cards_in_full_html():
     check(h.count('七、') == 1, '新增卡片不得引入"七、"重复编号')
 
 
+def test_timeline_triggered_by():
+    """根因回溯字段须在时间线展示，不带该字段的历史条目不受影响。"""
+    log = {'entries': [
+        {'seq': 1, 'id': 'e001', 'state': 'apply', 'fromState': 'await_confirm',
+         'actor': 'human:x', 'ts': '2026-12-14T20:00:00+08:00'},
+        {'seq': 2, 'id': 'e002', 'state': 'verify', 'fromState': 'apply',
+         'actor': 'agent:review', 'ts': '2026-12-14T20:01:00+08:00',
+         'triggeredBy': 'e001'},
+    ]}
+    h = r.render_timeline(log)
+    check('根因回溯' in h and 'e001' in h, '时间线须展示 triggeredBy 指向的上游 id')
+
+
 def main():
     test_badge_bool()
     test_reliability_wording()
@@ -419,6 +432,7 @@ def main():
     test_change_evidence_cards_same_op_no_mismatch()
     test_change_evidence_cards_malformed()
     test_change_evidence_cards_in_full_html()
+    test_timeline_triggered_by()
     print('REPORT CHECKS PASSED (%d checks)' % CHECKS)
 
 

@@ -115,6 +115,17 @@ def main(argv=None) -> int:
     result = {'stage': 'verify', 'channel': channel, 'clientDrc': drc,
               'status': decision['status'], 'action': decision['action']}
 
+    # 根因回溯（评审 P1）：复验未通过时，指向触发本次改版的最近一条 apply 审批。
+    # 只做一步标注、不新增状态（verify 失败仍走 verify→inspect），不自动撤销批准。
+    # 回溯 id 取链上最近的 apply 条目；找不到就不写字段，绝不为凑格式瞎填。
+    triggered_by = None
+    if decision['status'] == 'fail':
+        applies = [e for e in data['entries'] if e.get('state') == 'apply']
+        if applies:
+            triggered_by = applies[-1].get('id')
+    if triggered_by:
+        result['triggeredBy'] = triggered_by
+
     path = os.path.join(out_dir, 'verify.json')
     with open(path, 'w', encoding='utf-8') as f:
         json.dump(result, f, ensure_ascii=False, indent=2)
@@ -125,12 +136,17 @@ def main(argv=None) -> int:
     for st, frm, note in decision['states']:
         # 失败路径仍需先落 verify（apply→verify）再回 inspect（verify→inspect），
         # 直接写 inspect 会造成非法转换（2026-12-09 实测链断）。
-        rc = state.main([
+        if triggered_by and st in ('verify', 'inspect'):
+            note += '；根因回溯：%s（此前批准的 op 复验未通过，相关批准可能需重新评估）' % triggered_by
+        cmd = [
             'append', '--log', args.log, '--schema', args.schema,
             '--state', st, '--from', frm, '--actor', args.actor,
             '--target-kind', 'project', '--target-ref', os.path.basename(project),
             '--evidence', evidence, '--note', note,
-        ])
+        ]
+        if triggered_by and st in ('verify', 'inspect'):
+            cmd += ['--triggered-by', triggered_by]
+        rc = state.main(cmd)
         if rc != 0:
             raise SystemExit('写入状态记录失败（%s）' % st)
 
@@ -139,6 +155,7 @@ def main(argv=None) -> int:
     # verify.json 已在追加状态前落盘并被引用，此处只输出位置。
     print(json.dumps({'ok': code == 0, 'status': result['status'],
                       'action': result['action'], 'channel': channel,
+                      'triggeredBy': triggered_by,
                       'evidence': path.replace('\\', '/')},
                      ensure_ascii=False))
     return code

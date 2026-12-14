@@ -726,6 +726,8 @@ def render_timeline(log) -> str:
         if e.get("contextHash"):
             bits.append("依赖上下文 <code title=\"%s\">%s</code>" % (
                 esc(e["contextHash"]), esc(short_hash(e["contextHash"]))))
+        if e.get("triggeredBy"):
+            bits.append("根因回溯 <code>%s</code>" % esc(e["triggeredBy"]))
         bits.append(esc(e.get("ts")))
         out.append('<div class="small">%s</div>' % " &nbsp;·&nbsp; ".join(bits))
         out.append("</div>")

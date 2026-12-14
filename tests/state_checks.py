@@ -195,6 +195,32 @@ def main():
             '异常 ts 应返回 None'
         PASS += 7
 
+        # triggered_by 根因回溯：可选字段、指向链上已有 id、纳入 entryHash、不新增状态。
+        # 当前链末状态是 verify，合法后继是 inspect（verify 失败回溯的典型落点）。
+        data_before = json.load(open(log, encoding='utf-8'))
+        apply_id = [e for e in data_before['entries'] if e['state'] == 'apply'][-1]['id']
+        bad_ref = 'e999'
+        expect_fail('triggered-by-unknown', 'append', '--log', log, '--schema', SCHEMA,
+                    '--state', 'inspect', '--from', 'verify', '--actor', 'agent:test',
+                    '--target-kind', 'project', '--target-ref', 'demo.eprj3',
+                    '--triggered-by', bad_ref)
+        expect_ok('triggered-by-valid', 'append', '--log', log, '--schema', SCHEMA,
+                  '--state', 'inspect', '--from', 'verify', '--actor', 'agent:test',
+                  '--target-kind', 'project', '--target-ref', 'demo.eprj3',
+                  '--triggered-by', apply_id)
+        data_after = json.load(open(log, encoding='utf-8'))
+        last = data_after['entries'][-1]
+        assert last.get('triggeredBy') == apply_id, 'triggeredBy 应落盘为上游 apply id'
+        assert last['state'] == 'inspect', '回溯不得新增状态（verify→inspect 保持）'
+        # 篡改 triggeredBy 必须破坏 entryHash → check 失败
+        tampered = os.path.join(tmp, 'tampered-triggered.json')
+        d3 = json.load(open(log, encoding='utf-8'))
+        d3['entries'][-1]['triggeredBy'] = 'e001'
+        json.dump(d3, open(tampered, 'w', encoding='utf-8'), ensure_ascii=False, indent=2)
+        expect_fail('tamper-triggeredBy', 'check', '--log', tampered, '--schema', SCHEMA)
+        # 历史日志无该字段仍合法（不带 --triggered-by 的追加已在上面通过）
+        expect_ok('check-no-triggered-by-ok', 'check', '--log', log, '--schema', SCHEMA)
+
         print('STATE CHECKS PASSED (%d cases)' % PASS)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
