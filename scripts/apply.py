@@ -104,6 +104,37 @@ def _file_state(path: str):
     return {'size': st.st_size, 'mtime_ns': st.st_mtime_ns, 'sha256': _sha256_file(path)}
 
 
+def _rel(project_dir: str, path: str) -> str:
+    """相对工程目录的路径（正斜杠）——restore 汇总写入证据、定位快照文件的唯一键。"""
+    return os.path.relpath(os.path.abspath(path), os.path.abspath(project_dir)).replace('\\', '/')
+
+
+def _write_record(project_dir: str, path: str, before: dict, after: dict,
+                  extra: dict = None) -> dict:
+    """把一次 handler 落盘升级为恢复用的证据记录。
+
+    字段约定（P1 restore 三方比对）：
+      path           相对工程目录的正斜杠路径，作为 A/B/C 三方对同一文件的键
+      sha256Before   完整 64 位（不用 12 位短 sha 做字节级判定）
+      sha256After    完整 64 位
+      sizeBefore/sizeAfter
+      action         'content'（内容改动，字节级回滚）| 'rename'（改名，见 rename handler）
+    完整字段是新增的、非破坏性的：旧字段 beforeSha/afterSha/shaBefore/shaAfter 继续保留，
+    report.py 与历史 evidence 不受影响。
+    """
+    rec = {
+        'path': _rel(project_dir, path),
+        'action': 'content',
+        'sha256Before': before['sha256'],
+        'sha256After': after['sha256'],
+        'sizeBefore': before['size'],
+        'sizeAfter': after['size'],
+    }
+    if extra:
+        rec.update(extra)
+    return rec
+
+
 def _find_first(project_dir: str, subdir: str, suffix: str):
     root = os.path.join(project_dir, subdir)
     for dirpath, _dirnames, filenames in os.walk(root):
@@ -202,8 +233,20 @@ def _op_rename(ctx, change: dict) -> dict:
         raise FileNotFoundError(src_name)
     if os.path.exists(dst):
         raise FileExistsError(dst_name)
+    before = _file_state(src)
     os.rename(src, dst)
-    return {'renamed': [src_name, dst_name]}
+    after = _file_state(dst)
+    rec = {
+        'path': _rel(ctx.project_dir, dst),
+        'action': 'rename',
+        'from': src_name,
+        'to': dst_name,
+        'sha256Before': before['sha256'],
+        'sha256After': after['sha256'],
+        'sizeBefore': before['size'],
+        'sizeAfter': after['size'],
+    }
+    return {'renamed': [src_name, dst_name], 'writes': [rec]}
 
 
 # --------------------------------------------------------------------------
@@ -316,6 +359,7 @@ return {
             'sizeDelta': after['size'] - before['size'],
             'noConnectBefore': no_connect_before, 'noConnectAfter': no_connect_after,
         },
+        'writes': [_write_record(ctx.project_dir, sch_path, before, after)],
     }
 
 
@@ -453,6 +497,7 @@ return {
             'sizeBefore': before['size'], 'sizeAfter': after['size'],
             'sizeDelta': after['size'] - before['size'],
         },
+        'writes': [_write_record(ctx.project_dir, sch_path, before, after)],
     }
 
 
@@ -535,7 +580,9 @@ return { pcbUuid: pcbs[0].uuid, imported: imported, saved: saved,
                 'sizeDelta': after['size'] - before['size'],
                 'shaBefore': before['sha256'][:12], 'shaAfter': after['sha256'][:12],
                 'sizeBefore': before['size'], 'sizeAfter': after['size'],
-            }}
+            },
+            'writes': [_write_record(ctx.project_dir, pcb_path, before, after)],
+            }
 
 
 # --------------------------------------------------------------------------
@@ -557,8 +604,13 @@ if (!(await eda.dmt_EditorControl.waitForDocumentReady(tabId, 60000)))
 """
 
 
-def _pcb_disk_evidence(before: dict, after: dict, extra: dict) -> dict:
-    """PCB op 的落盘证据：只认 sha256+size 变化，不认 API 返回值。"""
+def _pcb_disk_evidence(before: dict, after: dict, extra: dict,
+                       ctx=None, pcb_path: str = None) -> dict:
+    """PCB op 的落盘证据：只认 sha256+size 变化，不认 API 返回值。
+
+    前三个参数为历史签名（测试与其它调用方沿用）；ctx/pcb_path 为 P1 新增可选参数——
+    传入时额外产出 writes 供 restore 汇总，不传时行为与旧版一致（非破坏性）。
+    """
     if not after or after['sha256'] == before['sha256']:
         raise RuntimeError('PCB 改版未落盘：SHA-256 未变（%s）' % before['sha256'][:12])
     ev = {
@@ -568,7 +620,10 @@ def _pcb_disk_evidence(before: dict, after: dict, extra: dict) -> dict:
         'beforeSha': before['sha256'][:12], 'afterSha': after['sha256'][:12],
     }
     ev.update(extra)
-    return {'diskChanged': ev}
+    out = {'diskChanged': ev}
+    if ctx is not None and pcb_path:
+        out['writes'] = [_write_record(ctx.project_dir, pcb_path, before, after)]
+    return out
 
 
 def _op_silk_avoid(ctx, change: dict) -> dict:
@@ -635,7 +690,8 @@ return { primitiveId: ID, beforeSource: before.getState_Polygon().getSource(),
         raise RuntimeError('pcb.edgeFit 读回 polygon 与期望不一致：%r != %r' % (got, want))
     return _pcb_disk_evidence(before, _file_state(pcb_path),
                               {'primitiveId': str(pid), 'polygonAfter': value['afterSource'],
-                               'lineWidthAfter': value.get('lineWidth')})
+                               'lineWidthAfter': value.get('lineWidth')},
+                              ctx=ctx, pcb_path=pcb_path)
 
 
 def _op_keepout(ctx, change: dict) -> dict:
@@ -703,7 +759,8 @@ return { mode: MODE, primitiveId: id, layer: got.getState_Layer(),
     return _pcb_disk_evidence(before, _file_state(pcb_path),
                               {'mode': mode, 'primitiveId': value['primitiveId'],
                                'layer': value.get('layer'),
-                               'ruleType': value.get('ruleType')})
+                               'ruleType': value.get('ruleType')},
+                              ctx=ctx, pcb_path=pcb_path)
 
 
 # --------------------------------------------------------------------------
@@ -761,10 +818,228 @@ def snapshot(project_dir: str, snapshot_dir: str) -> None:
 
 
 def rollback(project_dir: str, snapshot_dir: str) -> None:
+    """[已弃用] 全量覆盖回滚。会吞掉审批等待期工程师的手动修改，P1 起由 restore 取代。
+    保留仅为向后兼容可能的外部调用；新代码不要再调用它。"""
     if os.path.isdir(snapshot_dir):
         if os.path.isdir(project_dir):
             shutil.rmtree(project_dir)
         shutil.copytree(snapshot_dir, project_dir)
+
+
+def _restore_snapshot_files(snapshot_dir: str) -> dict:
+    """快照 A：相对路径 -> {sha256, size}。只收普通文件，跳过目录/链接。"""
+    out = {}
+    if not os.path.isdir(snapshot_dir):
+        return out
+    root = os.path.abspath(snapshot_dir)
+    for dirpath, _dirs, names in os.walk(root):
+        for n in names:
+            full = os.path.join(dirpath, n)
+            st = _file_state(full)
+            if st:
+                out[_rel(root, full)] = st
+    return out
+
+
+def _same_content(a: dict, b: dict) -> bool:
+    """字节级相等判据：完整 sha256 + size 都相同才算相等（不用 12 位短 sha）。"""
+    return bool(a and b and a['sha256'] == b['sha256'] and a['size'] == b['size'])
+
+
+def restore(project_dir: str, snapshot_dir: str, agent_written: dict) -> dict:
+    """P1 三方快照比对恢复：只回滚 agent 能证明写过、且之后无人动过的文件。
+
+    三方：
+      A = 快照（apply 前 snapshot_dir 的内容，逐文件 sha256+size）
+      B = agent 写入后（agent_written[path] 的 sha256After/sizeAfter，来自各 handler 的 writes）
+      C = 恢复时刻当前磁盘（实时 sha256+size）
+
+    逐文件决策表（宁可不回滚，也不吞用户修改）：
+      C == A                       -> untouched（用户没动/agent 已自行还原）
+      C == B 且 B != A             -> 字节级恢复为 A，读回校验通过后 restored-byte-exact
+      C != A 且 C != B             -> 用户手动改过 -> 保留 C，preserve-user-edit
+      快照缺失该文件/证据不全       -> 不动，unverifiable
+
+    rename 特殊处理：agent 把 from 改名为 to；仅当 to 当前内容 == B 且 from 当前不存在时
+    才改名回 from（字节级），否则保留现状标 unverifiable/preserve-user-edit。
+
+    另扫描「快照与当前不一致、但不在 agent_written 里」的未归属变更，记入
+    unattributedChanges（unverifiable，绝不改动）——把"我无法判定来源的变更"如实告知用户。
+
+    agent_written: {相对路径: write_record}（同一文件最后一次写入为准）。
+    返回: {'status': 'byte-exact'|'partial'|'none', 'perFile': [],
+           'userEditsPreserved': [], 'unverifiable': [], 'unattributedChanges': []}
+    """
+    snapshot_files = _restore_snapshot_files(snapshot_dir)
+    per_file = []
+    user_edits = []
+    unverifiable = []
+
+    for path in sorted(agent_written):
+        rec = agent_written[path] or {}
+        action = rec.get('action', 'content')
+        a = snapshot_files.get(path)
+        c = _file_state(os.path.join(project_dir, path.replace('/', os.sep)))
+        b = None
+        if rec.get('sha256After') is not None and rec.get('sizeAfter') is not None:
+            b = {'sha256': rec['sha256After'], 'size': rec['sizeAfter']}
+
+        entry = {
+            'path': path, 'action': action,
+            'shaBefore': (a or {}).get('sha256'),
+            'shaAfter': (b or {}).get('sha256'),
+            'shaCurrent': (c or {}).get('sha256'),
+        }
+
+        if b is None:
+            # 证据不全（handler 未产出完整写入证据）：保守不动
+            entry['decision'] = 'unverifiable'
+            entry['note'] = '写入证据缺 sha256After/sizeAfter，无法判定来源'
+            unverifiable.append(path)
+            per_file.append(entry)
+            continue
+
+        if action == 'rename':
+            src = rec.get('from')
+            dst = rec.get('to') or path
+            if not src or not dst:
+                entry['decision'] = 'unverifiable'
+                entry['note'] = 'rename 证据缺 from/to'
+                unverifiable.append(path)
+                per_file.append(entry)
+                continue
+            src_a = snapshot_files.get(_rel(project_dir, os.path.join(project_dir, src)))
+            src_now = _file_state(os.path.join(project_dir, src))
+            # 只有"to 仍是 agent 写入后的内容 且 from 未被占用"才可安全改回
+            if _same_content(c, b) and src_now is None:
+                try:
+                    os.rename(os.path.join(project_dir, dst),
+                              os.path.join(project_dir, src))
+                    back = _file_state(os.path.join(project_dir, src))
+                    if _same_content(back, src_a):
+                        entry['decision'] = 'restored-byte-exact'
+                        entry['note'] = 'rename 撤销：%s -> %s，字节级校验通过' % (dst, src)
+                    else:
+                        entry['decision'] = 'unverifiable'
+                        entry['note'] = 'rename 撤销后字节校验失败：%s' % src
+                        unverifiable.append(path)
+                except OSError as exc:
+                    entry['decision'] = 'unverifiable'
+                    entry['note'] = 'rename 撤销失败：%s' % exc
+                    unverifiable.append(path)
+            elif src_now is not None and not _same_content(c, b):
+                entry['decision'] = 'preserve-user-edit'
+                entry['note'] = 'to 内容已变或 from 已被占用，保留现状'
+                user_edits.append(path)
+            else:
+                entry['decision'] = 'unverifiable'
+                entry['note'] = 'rename 现状不满足安全撤销条件（to 内容变化或 from 被占用）'
+                unverifiable.append(path)
+            per_file.append(entry)
+            continue
+
+        # content 类三方比对
+        if a is None:
+            entry['decision'] = 'unverifiable'
+            entry['note'] = '快照中缺失该文件，无法判定来源'
+            unverifiable.append(path)
+        elif c is None:
+            entry['decision'] = 'unverifiable'
+            entry['note'] = '当前磁盘找不到该文件，保守不重建'
+            unverifiable.append(path)
+        elif _same_content(c, a):
+            entry['decision'] = 'untouched'
+            entry['note'] = '当前内容 == 快照（用户未改动或已自行还原）'
+        elif _same_content(c, b):
+            # 只有 agent 改过：从快照字节级恢复，读回校验
+            try:
+                shutil.copy2(os.path.join(snapshot_dir, path.replace('/', os.sep)),
+                             os.path.join(project_dir, path.replace('/', os.sep)))
+                back = _file_state(os.path.join(project_dir, path.replace('/', os.sep)))
+                if _same_content(back, a):
+                    entry['decision'] = 'restored-byte-exact'
+                    entry['note'] = '字节级恢复为快照，读回 sha256+size 校验通过'
+                else:
+                    entry['decision'] = 'unverifiable'
+                    entry['note'] = '恢复后读回 sha256+size 与快照不符，拒绝声称成功'
+                    unverifiable.append(path)
+            except OSError as exc:
+                entry['decision'] = 'unverifiable'
+                entry['note'] = '恢复写入失败：%s' % exc
+                unverifiable.append(path)
+        else:
+            entry['decision'] = 'preserve-user-edit'
+            entry['note'] = '当前内容既非快照也非 agent 写入态，判定为用户手动修改，保留'
+            user_edits.append(path)
+        per_file.append(entry)
+
+    # 未归属变更：快照里有、当前不一致、且不在 agent_written 中 —— 只报告不动手
+    unattributed = []
+    for path, a in sorted(snapshot_files.items()):
+        if path in agent_written:
+            continue
+        c = _file_state(os.path.join(project_dir, path.replace('/', os.sep)))
+        if not _same_content(a, c):
+            unattributed.append({
+                'path': path,
+                'shaSnapshot': a['sha256'],
+                'shaCurrent': (c or {}).get('sha256'),
+                'note': '非 agent 写入证据覆盖的变更，来源未知，保留现状不回滚',
+            })
+
+    # 状态语义：partial 优先——只要有用户修改/未验证/未归属变更需要告知，就不是干净的 byte-exact。
+    # none 仅表示「agent 没写过、且无任何需报告的变更」；byte-exact 表示写过的都逐字节恢复干净。
+    if user_edits or unverifiable or unattributed:
+        status = 'partial'
+    elif not agent_written:
+        status = 'none'
+    else:
+        status = 'byte-exact'
+
+    return {
+        'status': status,
+        'perFile': per_file,
+        'userEditsPreserved': sorted(user_edits),
+        'unverifiable': sorted(unverifiable),
+        'unattributedChanges': unattributed,
+    }
+
+
+def _collect_agent_written(done: list) -> dict:
+    """从已成功的 done[] 汇总写入证据；同一文件最后一次写入为准。"""
+    out = {}
+    for item in done:
+        for rec in ((item.get('result') or {}).get('writes') or []):
+            if isinstance(rec, dict) and rec.get('path'):
+                out[rec['path']] = rec
+    return out
+
+
+def _default_restore_report_path(project_dir: str) -> str:
+    """默认报告落在仓库内 _review_tmp/（gitignore），确保 evidence 相对路径可算。
+    命名带工程 basename + 时间戳，避免多次失败互相覆盖。"""
+    name = '%s.%d.restore.json' % (os.path.basename(project_dir), int(time.time() * 1000))
+    return os.path.join(REPO_ROOT, '_review_tmp', 'restore-reports', name)
+
+
+def _write_restore_report(path: str, report: dict) -> str:
+    """落盘 restore 报告，返回其 sha256（供 aborted 条目的 artifact evidence 引用）。"""
+    full = os.path.abspath(path)
+    parent = os.path.dirname(full)
+    if parent and not os.path.isdir(parent):
+        os.makedirs(parent, exist_ok=True)
+    with open(full, 'w', encoding='utf-8') as f:
+        json.dump(report, f, ensure_ascii=False, indent=2)
+    return _sha256_file(full)
+
+
+def _evidence_relpath(path: str) -> str:
+    """报告相对仓库根的正斜杠路径；跨盘符无法相对化时返回绝对路径的斜杠形式。
+    schema 的 evidence.path 只要求非空字符串，abs 路径虽不理想但可回溯。"""
+    try:
+        return os.path.relpath(os.path.abspath(path), REPO_ROOT).replace('\\', '/')
+    except ValueError:
+        return os.path.abspath(path).replace('\\', '/')
 
 
 # --------------------------------------------------------------------------
@@ -783,6 +1058,9 @@ def main(argv=None) -> int:
     p.add_argument('--summary', default=None,
                    help='成功后落盘实测数字到该 JSON（如 tests/evidence/case3/apply-summary.json）；'
                         '失败路径不写，保持 aborted 语义')
+    p.add_argument('--restore-report', default=None,
+                   help='失败回滚时落盘三方比对报告到该 JSON（默认仓库内 _review_tmp/restore-reports/）；'
+                        '报告作为 artifact evidence 注入 aborted 条目')
     args = p.parse_args(argv)
 
     # 清理上一轮成功残留的 summary：同一 case 重跑失败时，旧的成功数字
@@ -847,19 +1125,45 @@ def main(argv=None) -> int:
                              ensure_ascii=False), flush=True)
     except BaseException as exc:  # noqa: BLE001
         # KeyboardInterrupt 继承 BaseException 而非 Exception：若只捕 Exception，
-        # Ctrl-C 会跳过回滚与 aborted，留下半写入的工程和停在 apply 的链（第四轮评审）。
-        rollback(project_dir, snapshot_dir)
+        # Ctrl-C 会跳过恢复与 aborted，留下半写入的工程和停在 apply 的链（第四轮评审）。
+        # P1：全量 rollback 会吞掉审批等待期工程师的手动修改，改为三方比对 restore——
+        # 只回滚 agent 能证明写过、且之后无人动过的文件；其余一律保留。
+        agent_written = _collect_agent_written(done)
+        restore_report = restore(project_dir, snapshot_dir, agent_written)
+
+        # 报告落盘（默认仓库内 _review_tmp/，不污染工程目录；可用 --restore-report 指定）。
+        # 作为 artifact evidence 注入 aborted 条目，供事后核对逐文件决策。
+        report_path = os.path.abspath(
+            args.restore_report or _default_restore_report_path(project_dir))
+        try:
+            report_sha = _write_restore_report(report_path, restore_report)
+            report_rel = _evidence_relpath(report_path)
+            evidence_arg = ['--evidence', 'artifact:%s:%s' % (report_rel, report_sha)]
+        except OSError:
+            # 报告落盘失败不能反过来吞掉原始失败；降级为无 evidence 的 aborted
+            evidence_arg = []
+            report_rel = None
+
         # summaryRemoved 反映“是否真的删了”，不是“是否传了 --summary”。
         summary_removed = drop_stale_summary()
         interrupted = isinstance(exc, (KeyboardInterrupt, SystemExit))
+        note = '%s并已三方比对恢复（%s，保留用户修改 %d 处）：%s' % (
+            '用户中断' if interrupted else '写入失败',
+            restore_report['status'], len(restore_report['userEditsPreserved']), exc)
         state.main(['append', '--log', args.log, '--schema', args.schema,
                     '--state', 'aborted', '--from', 'apply', '--actor', args.actor,
                     '--target-kind', 'project', '--target-ref', os.path.basename(project_dir),
-                    '--note', '%s并已回滚：%s' % ('用户中断' if interrupted else '写入失败', exc)])
-        print(json.dumps({'ok': False, 'rolledBack': True,
-                          'interrupted': interrupted,
-                          'error': str(exc) or type(exc).__name__,
-                          'summaryRemoved': summary_removed}, ensure_ascii=False))
+                    '--note', note] + evidence_arg)
+        print(json.dumps({
+            'ok': False, 'rolledBack': False,
+            'restored': restore_report['status'],
+            'userEditsPreserved': restore_report['userEditsPreserved'],
+            'unverifiable': restore_report['unverifiable'],
+            'perFile': restore_report['perFile'],
+            'restoreReport': report_rel,
+            'interrupted': interrupted,
+            'error': str(exc) or type(exc).__name__,
+            'summaryRemoved': summary_removed}, ensure_ascii=False))
         return 130 if interrupted else 3
 
     print(json.dumps({'ok': True, 'applied': len(done), 'snapshot': snapshot_dir,

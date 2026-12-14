@@ -1,6 +1,6 @@
 name: regression
 
-# 纯本地回归门禁：九套自检脚本都不依赖嘉立创客户端 / bridge / 网络。
+# 纯本地回归门禁：十套自检脚本都不依赖嘉立创客户端 / bridge / 网络。
 # 项数以各脚本实跑输出为准（README「自检命令」为唯一来源）。
 # 真实 EDA 落盘验证（tests/case*.md）需 lceda-pro，不在此 workflow 内，见 README「CI 覆盖范围」。
 on:
@@ -47,3 +47,6 @@ jobs:
 
       - name: pcb_ops（三个 PCB 解锁 op + 落盘判据 + 防伪造，59 项）
         run: python tests/pcb_ops_checks.py
+
+      - name: restore（失败三方比对恢复 + 用户修改保留 + 字节级判据，34 项）
+        run: python tests/restore_checks.py

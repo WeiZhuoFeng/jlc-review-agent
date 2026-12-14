@@ -89,10 +89,14 @@ python scripts/verify.py --log tests/evidence/case4/decision-log.json \
 故意填一个**不存在**的 `libraryUuid` 或错误的 `name`，期望：
 
 1. 客户端返回 `REPLACE_REJECTED`（或 `COMPONENT_NOT_FOUND`）；
-2. `apply` **exit=3**，输出 `{"ok": false, "rolledBack": true, ...}`；
-3. 工程文件回到快照状态（sha 与执行前**逐字节一致**）；
-4. `decision-log.json` 追加 `aborted` 且 `state.py check` 通过；
+2. `apply` **exit=3**，输出 `{"ok": false, "rolledBack": false, "restored": <byte-exact|partial|none>, ...}`；
+3. 被 agent 写过、且之后无人改动的文件回到快照状态（`restored=byte-exact` 的逐文件 sha 与执行前**逐字节一致**）；审批等待期工程师手动改动的文件**保留**（见 `userEditsPreserved` / `unattributedChanges`）；
+4. `decision-log.json` 追加 `aborted`（含 `artifact` evidence 指向三方比对报告）且 `state.py check` 通过；
 5. **不得**出现 `apply-summary.json`（失败不写假数字）。
+
+> P1 起失败路径由「全量覆盖回滚」升级为「三方比对恢复」（A=快照 / B=agent 写入证据 / C=当前磁盘）：
+> 只回滚 `C==B` 的文件，`C≠A 且 C≠B` 判定为用户手动修改并保留，证据不全标 `unverifiable` 不动手。
+> 这是为了不吞掉等待批准期间工程师对工程的手动微调。逐文件决策见 `*.restore.json`。
 
 跑完把两组结果（成功路径 / REPLACE_REJECTED 路径）填进 `tests/evidence/case4/`。
 

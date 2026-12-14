@@ -166,13 +166,25 @@ def apply_silk_avoid(project: str, pcb_file: str | None = None,
             'pcb': name, 'footprintUuid': uuid, 'silkId': silk_id,
             'dx': dx, 'dy': dy, 'pathBefore': path, 'pathAfter': new_path,
         })
+        # 完整 sha + 相对路径供 apply.py 的 restore 三方比对使用（非破坏性新增字段）
+        rec = {
+            'path': os.path.relpath(os.path.abspath(path_file),
+                                    os.path.abspath(project)).replace('\\', '/'),
+            'action': 'content',
+            'sha256Before': state_before['sha256'],
+            'sha256After': state_after['sha256'],
+            'sizeBefore': state_before['size'], 'sizeAfter': state_after['size'],
+        }
         out['diskChanged'] = {
             'pcb': name,
             'shaBefore': state_before['sha256'][:12],
             'shaAfter': state_after['sha256'][:12],
             'sizeBefore': state_before['size'], 'sizeAfter': state_after['size'],
             'sizeDelta': state_after['size'] - state_before['size'],
+            'fullShaBefore': state_before['sha256'], 'fullShaAfter': state_after['sha256'],
+            'path': rec['path'],
         }
+        out.setdefault('writes', []).append(rec)
 
     after = pcb_silk.detect(project)
     out['afterViolations'] = after['violationCount']

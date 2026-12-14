@@ -681,3 +681,25 @@ lceda-pro session close --session <id> --destroy
 **同步**：README 能力矩阵/判定维度表/排期口径/文件树/自检命令/CI 覆盖/路线图/FAQ/已知限制全部纠偏为 7 个 auto、仅 `sch.fixNetLabel` 占位；`SKILL.md` 允许范围段改写；CI 与 selftest 加第 9 套；计数改为 `34/28/66/23/46/87/61/50/59`。
 
 **仍未做（边界不变）**：视频、DSH 新窗口实测、供应链真实快照、P1 字节级恢复与视觉对照；`edgeFit`/`keepout` 的自动贴合/区域决策算法；其他 bridge 版本、GUI 交互路径、跨会话持久性验证。
+
+## 交接 17：P1 字节级恢复实施（2026-12-14 21:33–）
+
+**授权**：用户选「P1 字节级恢复 + 对照」并明确「按方案实施，先把 apply.py 改好」。按 `DSH交接/09-架构评审与P1方案-2026-12-14.md` §3.2 实施，**只做字节级恢复（apply.py）**；§3.3 视觉对照方案 A（report 证据卡片）本轮未动，留待后续。方案文档「不改代码/待确认」是当时状态，由本条更新，历史文档保留。
+
+**命题纠偏落实**：评审原本举「agent 已写 → 用户 reject → 恢复快照」场景，但本项目 `rejected` 语义是批准前驳回（此时未写盘），真正痛点只有 apply 失败/中断回滚。故本轮**不改状态机**——失败仍落 `aborted`（终态），`rejected` 语义不变。把 `apply.py` 的全量 `rmtree + copytree` 回滚升级为三方比对 `restore()`。
+
+**三方比对核心**（`apply.restore`，纯函数）：A=快照（apply 前全量拷贝）、B=agent 写入证据（各 handler 的 `writes`，完整 64 位 sha + size）、C=恢复时刻磁盘。逐文件四决策：
+- `C==A` → `untouched`；`C==B 且 B!=A` → 从快照字节级恢复、读回校验 sha+size 通过后 `restored-byte-exact`；
+- `C!=A 且 C!=B` → 判定用户手动修改 → `preserve-user-edit`（保留，绝不吞）；
+- 快照缺失/证据不全 → `unverifiable`（不动手，宁可不回滚）。
+`rename` 特判：仅当 to 仍为 agent 写入态且 from 空闲时才改名回去、字节校验；from 被用户占用则保留。另扫描「快照有、当前不同、不在 agent_written」的未归属变更，只记入 `unattributedChanges` 报告、不回滚。状态：有任一保留/未验证/未归属即 `partial`，全写过的都干净恢复为 `byte-exact`，无写入且无异常为 `none`。
+
+**证据链升级（非破坏性）**：新增统一 `writes` 结构（相对工程路径 + 完整 sha + size + action），覆盖 rename / setNoConnect / replacePart / importChanges / silkAvoid / edgeFit / keepout；`_pcb_disk_evidence` 前三个参数保持历史签名（测试沿用），ctx/path 作为可选关键字。**旧字段 `beforeSha/afterSha/shaBefore/shaAfter`（12 位）全部保留**，report.py 与历史 evidence 不受影响。字节级判定一律用完整 sha，不用短 sha。
+
+**失败路径改造**（`apply.main` 的 `except BaseException`）：`rollback()` → `restore()`；stdout 去掉 `rolledBack:true`、新增 `restored` / `userEditsPreserved` / `unverifiable` / `perFile` / `restoreReport`；逐文件报告落盘仓库内 `_review_tmp/restore-reports/`（gitignore），作为 `artifact` evidence 注入 `aborted` 条目；note 标明恢复状态与保留数。修了一个真实 bug：报告路径跨盘符（`C:`/`D:`）时 `os.path.relpath` 抛 ValueError 会让失败处理二次崩溃、连 aborted 都不写——现默认报告落仓库内保证可相对化，另有 `_evidence_relpath` 跨盘兜底。`tests/case4.md` 失败路径期望同步更新。
+
+**端到端实测**（临时链 init→…→approve，diff 第一 op 可执行的 rename、第二 op 故意缺参的 replacePart）：apply exit=3，rename 被字节级撤销（old.txt 恢复/new.txt 消失），`restored=byte-exact`；链追加 `aborted` 且 `state.py check` exit=0；artifact evidence 的 sha256 与落盘报告一致；失败不写 summary。
+
+**回归**：新增 `tests/restore_checks.py`（34 项，CI/selftest 第 10 套），覆盖四决策、完整 sha 变异测试、恢复读回校验抓红、用户修改保留、未归属只报告、rename 撤销/占用保留、证据不全、多次写入取最后、报告 sha 与跨盘兜底。九套→十套，`selftest.py` 计数与帮助同步。十套全绿：`34/28/66/23/46/87/61/50/59/34`；py_compile 全过。`selftest --run-tests` 的 `ok:false` 仅因本机用户级 Skill 目录未安装（SKILL.md/reference/_repo-pointer.json 缺失），属安装动作、与代码无关，十套回归项本身全 PASS。
+
+**仍未做（边界不变）**：§3.3 视觉对照方案 A（报告证据卡片对比表）；视频录制；DSH 新窗口自动加载实测；真实 BOM/叠层快照；`edgeFit`/`keepout` 自动算法。
