@@ -421,6 +421,61 @@ def _card_size_pair(dc: dict) -> str:
     return "—"
 
 
+def render_supply_demo(diff) -> str:
+    """供应链最小演示数据集候选提案（只读、不可执行）。
+
+    诚信红线：合成 DEMO- 料号，非实时、非权威、不参与任何判定、不可直接执行。
+    只展示「若采集真实快照，replacePart 候选提案长什么样」的结构化格式。
+    diff 里没有该字段时不渲染；字段畸形也不崩溃。
+    """
+    demo = (diff or {}).get('supplyDemoProposals')
+    if not isinstance(demo, dict) or not demo:
+        return ""
+    proposals = demo.get('proposals')
+    proposals = proposals if isinstance(proposals, list) else []
+    out = ['<h3>供应链候选提案（演示数据集 · 只读 · 不可执行）</h3>']
+    out.append('<div class="warnbox"><strong>演示数据，非实时供应链：</strong>%s '
+               '<span class="badge warn">不可直接执行</span></div>'
+               % esc(demo.get('disclaimer') or '合成示例，不构成备料依据。'))
+    if demo.get('sourceNote'):
+        out.append('<p class="meta">%s</p>' % esc(demo['sourceNote']))
+    if not proposals:
+        out.append('<p class="muted">演示数据集已加载，但未匹配到工程器件，无候选提案可展示。</p>')
+        return "\n".join(out)
+    out.append('<table><tr><th>当前器件</th><th>演示候选（DEMO- 占位）</th>'
+               '<th>来源 / 理由</th><th>批准选择</th></tr>')
+    for prop in proposals:
+        if not isinstance(prop, dict):
+            continue
+        tgt = prop.get('target') if isinstance(prop.get('target'), dict) else {}
+        target = "%s / %s" % (_card_text(tgt.get('value'), 40),
+                              _card_text(tgt.get('package'), 40))
+        cands = prop.get('candidates') if isinstance(prop.get('candidates'), list) else []
+        cand_bits = []
+        for c in cands:
+            if not isinstance(c, dict):
+                continue
+            cand_bits.append("<code>%s</code> %s（%s，库存 %s，价 %s）" % (
+                esc(c.get('cNumber')), esc(c.get('mpn')), esc(c.get('package')),
+                esc(c.get('stock')), esc(c.get('price'))))
+        reason_bits = []
+        for c in cands:
+            if isinstance(c, dict) and c.get('reason'):
+                reason_bits.append(esc(_card_text(c.get('reason'))))
+        selected = prop.get('selectedByHuman')
+        selected_txt = "待人工选择" if selected is None else esc(_card_text(selected, 40))
+        out.append('<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>' % (
+            esc(target), "<br>".join(cand_bits) or "—",
+            "<br>".join(dict.fromkeys(reason_bits)) or "—", selected_txt))
+    out.append('</table>')
+    out.append('<p class="meta">以上候选为 <code>%s</code> 的合成演示数据，不含 '
+               '<code>libraryUuid</code>，<strong>不可直接执行</strong>；'
+               '真实写入仍须工程师人工提供 libraryUuid + name。'
+               '供应链可贴片性判定仍以权威快照为准（当前未采集 → indeterminate）。</p>'
+               % esc(demo.get('basis') or 'demoSnapshot'))
+    return "\n".join(out)
+
+
 def render_change_evidence_cards(diff, apply_summary, verify=None) -> str:
     """改版前后证据对照卡片（P1 方案 A）：按 op 对齐 diff(期望) 与 apply-summary(实测)。
 
@@ -704,7 +759,19 @@ def render_timeline(log) -> str:
     if not entries:
         return '<p class="muted">审批链为空。</p>'
     out = ['<div class="timeline">']
+    prev_approval_env = None  # 上一条带 environment 的 apply，用于标注相邻环境变更
     for e in entries:
+        # 批准环境提示：只展示已有 environment 字段，比较相邻 apply 的 hostname/tty。
+        # 不是身份认证、不改变链合法性——换机器/终端可能是预期行为（state.py env 子命令同源）。
+        env = e.get("environment")
+        env_bits = []
+        if isinstance(env, dict) and env:
+            env_bits.append("批准环境 hostname=<code>%s</code> tty=%s" % (
+                esc(env.get("hostname")), "是" if env.get("tty") else "否"))
+            cur_env = (env.get("hostname"), env.get("tty"))
+            if prev_approval_env is not None and prev_approval_env != cur_env:
+                env_bits.append('<span class="badge warn">环境变更：与上一条批准不同</span>')
+            prev_approval_env = cur_env
         actor = e.get("actor") or ""
         who = badge("ok" if str(actor).startswith("human") else "muted", actor)
         out.append('<div class="event"><div class="line">'
@@ -728,6 +795,7 @@ def render_timeline(log) -> str:
                 esc(e["contextHash"]), esc(short_hash(e["contextHash"]))))
         if e.get("triggeredBy"):
             bits.append("根因回溯 <code>%s</code>" % esc(e["triggeredBy"]))
+        bits.extend(env_bits)
         bits.append(esc(e.get("ts")))
         out.append('<div class="small">%s</div>' % " &nbsp;·&nbsp; ".join(bits))
         out.append("</div>")
@@ -810,7 +878,8 @@ def build_html(inspect, diff, verify, log, pending, sources, apply_summary=None,
                    else "六、历史案例数字（未复核）")
     apply_section = ["<h2>%s</h2>" % apply_title,
                      render_apply_summary(apply_summary),
-                     render_change_evidence_cards(diff, apply_summary, verify)]
+                     render_change_evidence_cards(diff, apply_summary, verify),
+                     render_supply_demo(diff)]
 
     timeline = ["<h2>七、审批链时间线</h2>", render_timeline(log)]
 

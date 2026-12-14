@@ -221,6 +221,50 @@ def main():
         # 历史日志无该字段仍合法（不带 --triggered-by 的追加已在上面通过）
         expect_ok('check-no-triggered-by-ok', 'check', '--log', log, '--schema', SCHEMA)
 
+        # ---- 批准环境变更提示（environment_status，纯函数 + check/env 输出）----
+        sys.path.insert(0, os.path.join(HERE, '..', 'scripts'))
+        import state as st
+        # 两条 apply：hostname 相同、tty 不同 → 一条 envChange，仅 tty 变化
+        entries = [
+            {'state': 'apply', 'seq': 2, 'entryHash': 'h2',
+             'environment': {'hostname': 'BOX-A', 'tty': True}},
+            {'state': 'inspect', 'seq': 3},
+            {'state': 'apply', 'seq': 6, 'entryHash': 'h6',
+             'environment': {'hostname': 'BOX-A', 'tty': False}},
+        ]
+        es = st.environment_status({'entries': entries})
+        assert es['approvalCount'] == 2, '应只统计 2 条 apply'
+        assert es['envChangeCount'] == 1, '相邻 apply 环境不同应报 1 条变更'
+        assert 'tty' in es['envChanges'][0]['changed'], '变化字段应为 tty'
+        assert 'hostname' not in es['envChanges'][0]['changed'], 'hostname 未变不应列入'
+        assert es['envChanges'][0]['fromSeq'] == 2 and es['envChanges'][0]['toSeq'] == 6
+        PASS += 5
+        # hostname 变化也能抓到
+        entries[2]['environment'] = {'hostname': 'BOX-B', 'tty': False}
+        es2 = st.environment_status({'entries': entries})
+        assert set(es2['envChanges'][0]['changed']) == {'hostname', 'tty'}, \
+            'hostname 与 tty 都变应两个字段都列出'
+        PASS += 1
+        # 历史日志无 environment → 不误报
+        es3 = st.environment_status({'entries': [
+            {'state': 'apply', 'seq': 2}, {'state': 'apply', 'seq': 6}]})
+        assert es3['approvalCount'] == 0 and es3['envChangeCount'] == 0, \
+            '无 environment 字段的 apply 应跳过、不误报环境变更'
+        PASS += 1
+        # 环境相同 → 零变更
+        entries[2]['environment'] = {'hostname': 'BOX-A', 'tty': True}
+        assert st.environment_status({'entries': entries})['envChangeCount'] == 0
+        PASS += 1
+        # check 输出含新字段；env 子命令可单看
+        chk = json.loads(expect_ok('check-with-env', 'check', '--log', log,
+                                   '--schema', SCHEMA).stdout)
+        assert 'envChangeCount' in chk and 'envChanges' in chk, \
+            'check 输出应包含 envChangeCount/envChanges'
+        env_out = json.loads(expect_ok('env-subcommand', 'env', '--log', log).stdout)
+        assert 'approvalCount' in env_out and 'envChangeCount' in env_out, \
+            'env 子命令应输出 approvalCount/envChangeCount'
+        PASS += 2
+
         print('STATE CHECKS PASSED (%d cases)' % PASS)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

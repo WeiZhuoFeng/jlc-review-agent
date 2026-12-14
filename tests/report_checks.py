@@ -410,6 +410,26 @@ def test_timeline_triggered_by():
     check('根因回溯' in h and 'e001' in h, '时间线须展示 triggeredBy 指向的上游 id')
 
 
+def test_timeline_environment_change():
+    """批准环境须在时间线展示，相邻 hostname/tty 变更标注提示、非认证措辞。"""
+    log = {'entries': [
+        {'seq': 1, 'id': 'e001', 'state': 'apply', 'fromState': 'await_confirm',
+         'actor': 'human:x', 'ts': '2026-12-14T20:00:00+08:00',
+         'environment': {'hostname': 'BOX-A', 'tty': True, 'pid': 1, 'python': '3.11'}},
+        {'seq': 2, 'id': 'e002', 'state': 'verify', 'fromState': 'apply',
+         'actor': 'agent:review', 'ts': '2026-12-14T20:01:00+08:00'},
+        {'seq': 3, 'id': 'e003', 'state': 'apply', 'fromState': 'inspect',
+         'actor': 'human:x', 'ts': '2026-12-14T20:02:00+08:00',
+         'environment': {'hostname': 'BOX-B', 'tty': True, 'pid': 2, 'python': '3.11'}},
+    ]}
+    h = r.render_timeline(log)
+    check('批准环境' in h and 'BOX-A' in h and 'BOX-B' in h, '时间线须展示两次批准的 hostname')
+    check('环境变更' in h, '相邻批准环境不同须标注环境变更')
+    # 单条批准不应误报环境变更
+    one = {'entries': [log['entries'][0]]}
+    check('环境变更' not in r.render_timeline(one), '只有一条批准时不得报告环境变更')
+
+
 def main():
     test_badge_bool()
     test_reliability_wording()
@@ -433,6 +453,7 @@ def main():
     test_change_evidence_cards_malformed()
     test_change_evidence_cards_in_full_html()
     test_timeline_triggered_by()
+    test_timeline_environment_change()
     print('REPORT CHECKS PASSED (%d checks)' % CHECKS)
 
 

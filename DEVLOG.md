@@ -732,3 +732,17 @@ lceda-pro session close --session <id> --destroy
 3. **evidence_gate.py 证据门禁**：纯确定性、只读；`audit()` 扫 deliverables.findings，逐条查机器可验证引用字段（uid/file/pin/net/property/drc/bom/ruleId…，对齐官方 Skill），无引用降为 `info`+`open_question`；`check_project.collect_deliverables` 给 finding 补 `evidence_ref={kind:file,value:...}`；`plan.build_changes` 消费 `supported_finding_keys()`，无引用 finding 不派生改版 op——「无引用不进审批流」落到真实链路，不是空转脚本。新增第 11 套 `tests/evidence_gate_checks.py`（28 项）。
 
 **回归**：十一套全绿 `34/32/23/89/46/87/61/50/59/34/28`，py_compile 全过；selftest --run-tests 11 套回归项全 PASS（overall ok:false 仅因本机用户级 Skill 目录未安装，与代码无关）。CI/selftest/README 计数同步（state 28→32、report 88→89、十套→十一套）。
+
+## 交接 20：环境变更提示 + 供应链演示候选 + DSH 实测模板（2026-12-14 23:28–）
+
+**背景**：用户贴入又一份评审（供应链最小快照 / DSH 实测 / 视频 P0 / replacePart 候选提案 / environment 异常提示）。核对仓库后纠偏三处前提：① 验收表现 8 项全 ✅，视频项上一轮已按用户要求删除、评审"只剩视频"过时；② DSH 实测须用户本人在新窗口操作，AI 不能代劳、不虚报 `dshAutoLoadVerified:true`；③ 供应链空快照是刻意诚信设计，`forbidden` 明写不得凭记忆填 C 号、不得把示例当真实库存。用户确认三项都做。演示视频不在仓库/README 展示（延续上轮边界）。
+
+**落地 1：批准环境变更提示**（state.py + report.py）。新增 `environment_status(data)`：比较相邻 apply 条目的 hostname/tty，不同则输出 envChange（含 from/to seq），只提示、不判失败、不是身份认证、不改链合法性（与 stale 同构）；历史无 environment 字段跳过不误报。`cmd_check` 输出新增 envChangeCount/envChanges；新增 `state.py env` 子命令单看。report 时间线展示每次批准的 hostname/tty 并标注"环境变更"相邻差异。回归 state 32→44、report 89→92。
+
+**落地 2：供应链最小演示数据集 + replacePart 候选提案**（supply-chain.json + supply_candidates.py + plan.py + report.py）。在 `rules/supply-chain.json` 增加独立 `demoSnapshot`（`DEMO-C####` 合成占位、synthetic:true、非实时、authoritative:false、forDecision:false），器件名/封装取自 examples/design.json（TLC555/TP4056/5.1k/10uF）但 C 号全为 DEMO- 占位、不对应真实料号。新增 `scripts/supply_candidates.py`：只读、零网络；`build_demo_proposals()` 生成结构化候选提案——inspect 有 parts 时按 value+package 匹配增强，无 parts 时以 mapsTo 自包含展示（保证可演示）；每条候选 `source:demo-snapshot`、`synthetic:true`、**不含 libraryUuid**，`selectedByHuman:null`、`executable:false`。`plan.py` 在 diff.json 挂只读字段 `supplyDemoProposals`（不进 diffHash/changes/审批流/工程，端到端实证 diffHash 加/不加演示字段一致）；report 第六节 `render_supply_demo` 展示并醒目标注"演示数据/非实时/不可直接执行"。权威 `snapshot` 保持空 → 供应链判定仍 indeterminate，不冒充真实料号。新增第 12 套 `tests/supply_candidates_checks.py`（63 项，含 DEMO- 占位红线、无 libraryUuid、diffHash 隔离）。
+
+**落地 3：DSH 实测模板**（工作区 DSH交接/10-…）。写好一次性实测步骤 + 判定标准 + 回填模板，明确需本人新窗口操作、AI 不虚报 true；README 的 `dshAutoLoadVerified:false` 保持不变。
+
+**回归**：十二套全绿 `34/44/92/23/46/87/61/50/59/34/28/63`，py_compile 全过；端到端实证报告演示区块渲染、演示字段不影响 diffHash、历史 diff 无该字段时不渲染（向后兼容）。CI/selftest/README 计数同步（十一→十二套，state 32→44、report 89→92）。
+
+**仍未做（边界不变）**：DSH 自动加载实测（待本人）、真实供应链数据采集（待真实 C 号）、演示视频（不在 GitHub 展示，本人自行处理）、LLM 语义层（与零 LLM 核心冲突）、datasheet 核对（依赖外部数据管线）。

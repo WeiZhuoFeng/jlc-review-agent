@@ -21,6 +21,7 @@ from datetime import datetime
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import state  # noqa: E402
+import supply_candidates  # noqa: E402
 
 # 可被 plan 提议的操作（与 apply.py 的 ALLOWED_OPS 必须同名）
 OPS = {
@@ -221,6 +222,9 @@ def main(argv=None) -> int:
 
     digest = state.diff_hash(changes)
     cards = build_evidence_cards(inspect)
+    # 供应链演示候选（只读）：合成 DEMO- 料号，不进 diffHash / changes / 审批流 / 工程。
+    # 只展示「若有真实快照、候选提案长什么样」；真实写入仍须人工提供 libraryUuid+name。
+    supply_demo = supply_candidates.build_demo_proposals(inspect, 'rules')
     diff = {
         'stage': 'plan',
         'ts': now_iso(),
@@ -230,6 +234,8 @@ def main(argv=None) -> int:
         'changes': changes,
         # 只读证据卡片：不参与 diffHash（只对 changes 求哈希），不进审批流、不写入工程。
         'evidenceCards': cards,
+        # 供应链最小演示数据集候选（演示/不可执行）：同样不参与 diffHash 与审批流。
+        'supplyDemoProposals': supply_demo,
     }
 
     os.makedirs(args.out, exist_ok=True)
@@ -269,6 +275,7 @@ def main(argv=None) -> int:
 
     print(json.dumps({'ok': True, 'diff': diff_path.replace('\\', '/'),
                       'diffHash': digest, 'changes': len(changes),
+                      'supplyDemoProposals': len(supply_demo.get('proposals') or []),
                       'state': 'await_confirm'}, ensure_ascii=False))
     return 0
 

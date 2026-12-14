@@ -13,8 +13,9 @@
           --target-kind <k> --target-ref <r> [--diff-hash sha256:..]
           [--note ..] [--evidence kind:path:sha256]... [--evidence ..]
           [--approved-by ..] [--approval-source ..]
-  check   --log <path> [--schema <path>]   # 同时重算上下文并输出 staleApprovals
+  check   --log <path> [--schema <path>]   # 同时重算上下文并输出 staleApprovals / envChanges
   context --log <path>                     # 单看依赖上下文哈希与 stale 标记
+  env     --log <path>                     # 单看批准环境（hostname/tty）变更提示
 """
 from __future__ import annotations
 
@@ -160,6 +161,52 @@ def context_status(data: dict) -> dict:
         'staleCount': sum(1 for a in approvals if a['stale']),
         'approvals': approvals,
         'note': 'stale 仅建议重新确认；不改变链合法性，不强制撤销批准。',
+    }
+
+
+def environment_status(data: dict) -> dict:
+    """批准环境一致性提示：比较相邻 apply 条目的 hostname / tty。
+
+    把已有 environment 字段从"只存着"变成"可提示的信号"：若某次批准在
+    hostname=A / tty=X 落下，下一次批准来自不同 hostname 或不同 tty，标一条
+    "环境变更"，提醒工程师确认是否预期（换机器/换终端）。
+
+    红线：
+      - 不是身份认证——CLI 无身份、字段可自行构造，提示不构成信任依据；
+      - 只提示、不判失败——不影响 ok、链合法性、状态转换（与 stale 同构）；
+      - 历史日志无 environment 字段的 apply 条目跳过，不误报"环境变更"。
+    """
+    approvals = []
+    for e in data.get('entries', []):
+        if e.get('state') != 'apply':
+            continue
+        env = e.get('environment')
+        if not isinstance(env, dict) or not env:
+            continue
+        approvals.append({
+            'seq': e.get('seq'),
+            'entryHash': e.get('entryHash'),
+            'hostname': env.get('hostname'),
+            'tty': env.get('tty'),
+        })
+    changes = []
+    for prev, cur in zip(approvals, approvals[1:]):
+        diff = {}
+        for field in ('hostname', 'tty'):
+            if prev.get(field) != cur.get(field):
+                diff[field] = {'from': prev.get(field), 'to': cur.get(field)}
+        if diff:
+            changes.append({
+                'fromSeq': prev['seq'], 'toSeq': cur['seq'],
+                'fromEntryHash': prev.get('entryHash'),
+                'toEntryHash': cur.get('entryHash'),
+                'changed': diff,
+            })
+    return {
+        'approvalCount': len(approvals),
+        'envChangeCount': len(changes),
+        'envChanges': changes,
+        'note': '环境变更仅提示复核，不是身份认证、不改变链合法性；换机器或终端可能是预期行为。',
     }
 
 
@@ -467,6 +514,10 @@ def cmd_check(args) -> int:
     result['currentContextHash'] = ctx['currentContextHash']
     result['staleCount'] = ctx['staleCount']
     result['staleApprovals'] = [a for a in ctx['approvals'] if a['stale']]
+    # 批准环境变更提示：只提示、不影响 ok 与链合法性（与 stale 同构）。
+    envst = environment_status(data)
+    result['envChangeCount'] = envst['envChangeCount']
+    result['envChanges'] = envst['envChanges']
     if args.verify_evidence:
         # 相对路径以仓库根为基准（与 verify.evidence_arg 的 REPO_ROOT 一致）。
         repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -520,12 +571,22 @@ def build_parser() -> argparse.ArgumentParser:
     x = sub.add_parser('context', help='查看依赖上下文哈希与 stale 批准标记')
     x.add_argument('--log', required=True)
     x.set_defaults(func=cmd_context)
+
+    e = sub.add_parser('env', help='查看批准环境（hostname/tty）变更提示，只提示不判失败')
+    e.add_argument('--log', required=True)
+    e.set_defaults(func=cmd_env)
     return p
 
 
 def cmd_context(args) -> int:
     data = load_log(args.log)
     print(canonical_json(context_status(data)))
+    return 0
+
+
+def cmd_env(args) -> int:
+    data = load_log(args.log)
+    print(canonical_json(environment_status(data)))
     return 0
 
 

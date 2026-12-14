@@ -10,6 +10,64 @@
     "parts": [],
     "note": "当前为空快照。未采集前，任何供应链结论一律为 indeterminate，不得推测、不得凭记忆填 C 号。"
   },
+  "demoSnapshot": {
+    "status": "demo-only",
+    "authoritative": false,
+    "forDecision": false,
+    "nonRealtime": true,
+    "disclaimer": "演示数据集：料号为 DEMO- 占位符，库存/价格/封装均为合成示例，非实时供应链、不构成备料依据、不可直接用于 sch.replacePart 写入。仅用于展示「若采集了真实快照，候选提案会长什么样」与 plan 的阶段格式。",
+    "sourceNote": "器件名/封装取自 examples/design.json（TLC555、TP4056、5.1k、10k、10uF），但 C 号全部为 DEMO- 占位符，不对应任何真实立创商城料号。",
+    "parts": [
+      {
+        "cNumber": "DEMO-C0001",
+        "synthetic": true,
+        "mpn": "TLC555CP",
+        "package": "DIP8",
+        "stock": 5000,
+        "price": "0.85",
+        "collectedAt": "2026-12-14T00:00:00+08:00",
+        "channel": "manual:demo-synthetic",
+        "mapsTo": {"value": "TLC555", "package": "DIP8"},
+        "reason": "同封装 DIP8、同为 TLC555 系列；演示用，非真实料号"
+      },
+      {
+        "cNumber": "DEMO-C0002",
+        "synthetic": true,
+        "mpn": "TP4056",
+        "package": "SOP8",
+        "stock": 12000,
+        "price": "0.42",
+        "collectedAt": "2026-12-14T00:00:00+08:00",
+        "channel": "manual:demo-synthetic",
+        "mapsTo": {"value": "TP4056", "package": "SOP8"},
+        "reason": "同封装 SOP8、同型号；演示用，非真实料号"
+      },
+      {
+        "cNumber": "DEMO-C0003",
+        "synthetic": true,
+        "mpn": "R-0603-5.1k-1%",
+        "package": "R0603",
+        "stock": 50000,
+        "price": "0.003",
+        "collectedAt": "2026-12-14T00:00:00+08:00",
+        "channel": "manual:demo-synthetic",
+        "mapsTo": {"value": "5.1k", "package": "R0603"},
+        "reason": "同封装 R0603、同阻值；演示用，非真实料号"
+      },
+      {
+        "cNumber": "DEMO-C0004",
+        "synthetic": true,
+        "mpn": "C-0603-10uF-25V",
+        "package": "C0603",
+        "stock": 30000,
+        "price": "0.012",
+        "collectedAt": "2026-12-14T00:00:00+08:00",
+        "channel": "manual:demo-synthetic",
+        "mapsTo": {"value": "10uF", "package": "C0603"},
+        "reason": "同封装 C0603、同容值；演示用，非真实料号"
+      }
+    ]
+  },
   "probe": {
     "probedAt": "2026-12-08T23:35:00+08:00",
     "sourcesChecked": [

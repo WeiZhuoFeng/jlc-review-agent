@@ -100,7 +100,7 @@ lceda-pro mode query    # 记录运行模式（ONLINE / HALF_OFFLINE / OFFLINE�
 
 - 在 DSH / WorkBuddy 里把 `skills/review/SKILL.md`（连同 `skills/review/reference/api-names.md`）作为 Skill 加载，或直接在会话里喂给它并说"按这个 SKILL.md 执行"
 - WorkBuddy 侧可跑 `install/install-skill.ps1`（或 `.sh`），把 Skill 复制到用户级技能目录 `~/.workbuddy/skills/reviews/` 尝试自动加载；脚本同时生成 `install/START_PROMPT.txt`，DSH 新窗口可直接粘贴
-- **安装自检（正式步骤）**：`python install/selftest.py --run-tests`，输出 `ok:true` 才算装好；它检查 Skill 本体、仓库指针、规则/schema/测试/CLI 和十套回归，并明确标注 `dshAutoLoadVerified:false`（自动加载仍须新窗口实测）。可用 `--skill-dir` 指定非默认目录，`--out` 落盘 JSON 证据
+- **安装自检（正式步骤）**：`python install/selftest.py --run-tests`，输出 `ok:true` 才算装好；它检查 Skill 本体、仓库指针、规则/schema/测试/CLI 和十二套回归，并明确标注 `dshAutoLoadVerified:false`（自动加载仍须本人新窗口实测，步骤见工作区 `DSH交接/10-…`）。可用 `--skill-dir` 指定非默认目录，`--out` 落盘 JSON 证据
 - **DSH 是否有启动自动扫描机制尚未确认**；若未自动加载，每个新窗口粘贴一次 `START_PROMPT.txt` 即可——Skill 不保证跨窗口生效（这是"明明配好了却不知道怎么用"的最常见原因）
 - 加载后 Agent 才具备 `inspect → plan → await_confirm → apply → verify` 的全流程能力
 
@@ -193,8 +193,8 @@ lceda-pro open --path <你的工程>.eprj3
 lceda-pro doctor        # 期望 ok:true / connected:true / versionMatch:true
 # 具体检查命令见「审查 Skill → 运行」，按你的工程路径替换参数
 python tests/schema_checks.py .review/decision-log.schema.json   # 34 项断言
-python tests/state_checks.py                                     # 32 项状态/门禁/环境上下文/时间戳/根因回溯用例
-python tests/report_checks.py                                    # 89 项报告回归断言（含前后证据对照卡片 + 根因展示）
+python tests/state_checks.py                                     # 44 项状态/门禁/环境上下文/时间戳/根因回溯/环境变更提示用例
+python tests/report_checks.py                                    # 92 项报告回归断言（含前后证据对照卡片 + 根因/环境变更展示 + 供应链演示区块）
 python tests/apply_checks.py                                     # 23 项 apply 回归
 python tests/silk_checks.py                                      # 46 项 DFM-SLK 回归（无需客户端）
 python tests/cli_checks.py                                       # 87 项独立 CLI（路由/防后门/help/端到端）
@@ -203,14 +203,15 @@ python tests/interface_checks.py                                 # 50 项接口�
 python tests/pcb_ops_checks.py                                   # 59 项三个 PCB op/落盘判据/防伪造回归
 python tests/restore_checks.py                                   # 34 项失败回滚三方比对/用户修改保留/字节级判据回归
 python tests/evidence_gate_checks.py                              # 28 项证据引用门禁/无引用降级/不进审批流回归
-python install/selftest.py --run-tests                            # 安装自检（含以上十一套 + Skill/指针/规则校验，输出 ok:true）
+python tests/supply_candidates_checks.py                          # 63 项供应链演示快照/候选提案/不可执行红线回归
+python install/selftest.py --run-tests                            # 安装自检（含以上十二套 + Skill/指针/规则校验，输出 ok:true）
 ```
 
 #### CI 覆盖范围（自动）与需本地客户端的环境（手动）
 
 | 范围 | 脚本 | 是否需嘉立创客户端 | 运行方式 |
 |---|---|---|---|
-| 结构/状态机/apply/报告/丝印/CLI/方案标注/接口级规则/PCB op/失败恢复/证据门禁 | 上面 11 套 `tests/*_checks.py` | ❌ 不需要（纯标准库 + 本地文件） | **CI 强制**：push/PR 到 `main` 时由 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) 自动跑；本地也可手动跑 |
+| 结构/状态机/apply/报告/丝印/CLI/方案标注/接口级规则/PCB op/失败恢复/证据门禁/供应链演示 | 上面 12 套 `tests/*_checks.py` | ❌ 不需要（纯标准库 + 本地文件） | **CI 强制**：push/PR 到 `main` 时由 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) 自动跑；本地也可手动跑 |
 | 真实 EDA 落盘（setNoConnect/importChanges/replacePart） | `tests/case1.md` ~ `case4.md` | ✅ 需要 `lceda-pro` + 官方 bridge | **手动**：客户端环境不具备，CI 不跑；实测数字见各 case 文档与 `tests/evidence/` |
 
 丝印、DFM 几何与 `pcb_ops_checks.py` 共用已入库的 `examples/li-ion-555-breathing.eprj3` 作 fixture（其 PCB 的 sha256 已作为断言写进 `silk_checks.py`，与历史 `case5` 为同一份），CI checkout 后能真跑 46/59 项，不会静默跳过造成假绿。新增的第 9 套用 fake 会话验证「API 返回成功但磁盘没变」必须报错，并用变异测试确认断言不是恒真；真实客户端端到端证据归档在 `tests/evidence/pcb-ops-unlock-2026-12-14/`，CI 不跑客户端。
@@ -253,7 +254,7 @@ python install/selftest.py --run-tests                            # 安装自检
 | 去耦电容 | `decap.py` 基于网表报缺去耦的电源引脚 | 建议（suggest-only），不写工程 | 附 4 步安全手动清单与 Unique ID 关联风险；不自动放置 |
 | 交付物 | 扩展名/容器格式一致性检查 | 确定性脚本 | — |
 | 叠层与阻抗 | `rules/stackup.json` 声明目标与所需证据 | **待人工确认**（数据不足时如实报 indeterminate） | 不自动填叠层/算阻抗 |
-| 供应链 | `rules/supply-chain.json` | **快照为空，不推荐料号** | 候选料号推荐、替代料都不做 |
+| 供应链 | `rules/supply-chain.json` | **权威快照为空 → indeterminate（不推荐料号）**；另有独立 `demoSnapshot` 演示集 | 真实料号仍不推荐；演示候选为 DEMO- 占位、不可执行、不进判定，仅展示候选提案格式 |
 | 接口级电气规则（I2C/复位/BOOT/晶振/USB-C CC…） | `rules/interface.json` + `scripts/interface_check.py` 已实装 10 条确定性规则（需 `--netlist`） | 确定性（网表拓扑/参数），证据卡片六要素齐全才进报告 | **不承诺覆盖官方 Skill 的 55 条**；需要时可把官方 `easyeda-schematic-review-skill` 作为前置检查层与本作品串联（本作品专注"发现问题后的安全改版闭环"） |
 
 > 这张表是"查了什么/没查什么"的诚实清单：本作品的差异化在**可写入 + 审批门禁 + 回滚**，不在规则条数；确定性覆盖面刻意做窄、做实， wider 的语义问题如实标为待确认。
@@ -288,7 +289,7 @@ python install/selftest.py --run-tests                            # 安装自检
 | `sch.addDecap` | ⚠️ 建议 →（本届内不承诺半自动） | `add` 会改 Unique ID、破坏与 PCB 关联，缺可靠修复方案 | **本届赛事范围内维持"只出建议"**；半自动改版列为赛后 TODO |
 | `sch.fixNetLabel` | ⚠️ 占位 | 跨页网络引用一致性需权威 API，社区无可靠先例 | **明确不在本届赛事范围内** |
 | `pcb.silkAvoid` / `pcb.edgeFit` / `pcb.keepout` | ✅ 已解锁（2026-12-14） | 复测确认 4.1.128 上 `pcb_PrimitivePolyline`（板框层 11）与 `pcb_PrimitiveRegion` 的 beta 写 API 可用，配合 `pcb_Document.save()` 真落盘；封装内丝印不暴露为画布图元，改走本地确定性文本修复 | 已交付（`scripts/silk_avoid.py` + `apply.py` 两个 handler；`execution` 升为 auto）；**边界**：`edgeFit`/`keepout` 为参数驱动、非自动算法；`silkAvoid` 执行期间不应有客户端打开同一工程 |
-| 供应链候选料号推荐 | — | **先采集 `rules/supply-chain.json` 快照** | 数据为空前不做推荐，本届内不承诺 |
+| 供应链候选料号推荐（真实料号） | — | **先采集 `rules/supply-chain.json` 权威快照** | 权威 `snapshot.parts` 为空前不做真实推荐，本届内不承诺；另有 DEMO- 占位演示集只展示提案格式、不可执行、不进判定 |
 
 > **排期口径（2026-12-14 二次更新）**：本届赛事承诺上表已交付的 ✅（含 12-14 解锁的三个 PCB op）与"能报"类确定性检查；剩余 ⚠️ 项（`sch.addDecap` 只出建议、`sch.fixNetLabel` 占位）本届内不变。方案与报告会在审批前用 `execution` 字段明确标注哪些可自动、哪些需手动，避免"走到最后一步才被拒"。
 >
@@ -370,11 +371,14 @@ python scripts/interface_check.py --netlist <你的网表>.json --json
 （当时的工程关键文件 + `rules/*.json` 摘要，纳入 `entryHash`）。之后若 BOM、网表或规则表变了：
 
 ```bash
-python scripts/state.py check --log <log.json>     # 输出 currentContextHash / staleCount / staleApprovals
+python scripts/state.py check --log <log.json>     # 输出 currentContextHash / staleCount / staleApprovals / envChangeCount / envChanges
 python scripts/state.py context --log <log.json>   # 单看每条批准的 verifiable / stale
+python scripts/state.py env --log <log.json>       # 单看批准环境（hostname/tty）变更提示
 ```
 
 `stale` 只是**建议重新确认**，不改变链合法性、不强制撤销批准；工程目录不可定位时标 `verifiable:false`，不误报失效。
+
+**批准环境变更提示（envChanges）**：`check` 还会比较相邻 `apply` 条目的 `hostname`/`tty`，来自不同机器/终端时提示"环境变更"，让已有 environment 字段从"存着"变成"可用信号"。**只提示、不判失败、不是身份认证**——换机器或终端可能是预期行为，判断权留给工程师；历史日志无 environment 字段的条目跳过，不误报。
 
 ## FAQ
 
@@ -549,7 +553,7 @@ node scripts/eda.js run --dir <project>.eprj3 --file export.js --pcb --save
 - [x] 工程数据路线拍板（本地 `.eprj3`）
 - [x] 仓库脚手架与记录归档
 - [x] 只读检查器（规则引擎部分，含 DFM/交付物检查）
-- [x] 改版 diff 生成与审批状态机（7 状态 + 哈希链，十套自检 34/28/66/23/46/87/61/50/59/34 项全通过，CI 自动跑）
+- [x] 改版 diff 生成与审批状态机（7 状态 + 哈希链，十二套自检 34/44/92/23/46/87/61/50/59/34/28/63 项全通过，CI 自动跑）
 - [x] 写入白名单与快照 + 失败三方比对恢复（byte-exact 回滚、保留用户手动修改）
 - [x] ≥3 个可运行测试案例（真实工程实跑）
 - [ ] LLM 语义审查层（需求一致性判定）
@@ -584,7 +588,7 @@ skills/review/
 rules/
 ├── dfm.json                  # DFM 阈值与判定方式（不含任何具体板的数字）
 ├── stackup.json              # 叠层/阻抗目标，半确定
-└── supply-chain.json         # 供应链判定依据（快照为空，见下）
+└── supply-chain.json         # 供应链判定依据（权威快照为空 → indeterminate；另有 DEMO- 占位演示集）
 scripts/
 ├── state.py                  # 审批链状态机 + 哈希链
 ├── check_project.py          # inspect：只读检查
@@ -597,14 +601,15 @@ scripts/
 ├── silk_avoid.py             # pcb.silkAvoid：本地确定性平移封装内丝印 + detect 复检（最小 diff）
 ├── interface_check.py        # 接口级确定性规则引擎：10 条网表拓扑/参数检查 + 证据卡片
 ├── evidence_gate.py          # 证据引用门禁：无机器可验证引用的 finding 降级、不进审批流
+├── supply_candidates.py      # 供应链最小演示数据集候选提案（DEMO- 占位/不可执行/不进判定）
 ├── decap.py                  # 去耦建议（suggest-only）+ 安全手动清单
-├── report.py                 # 证据 JSON → 单页 HTML 报告（只读，含待确认+审批时间线+接口证据卡片+前后证据对照卡片）
+├── report.py                 # 证据 JSON → 单页 HTML 报告（只读，含待确认+审批时间线+接口证据卡片+前后证据对照卡片+供应链演示区块）
 └── _drc_probe.js             # 客户端 DRC 探测（供 eda.js run 执行）
 tests/
 ├── case1.md ~ case4.md       # 四个可运行案例（case4 为 replacePart 实测）
 ├── schema_checks.py          # 审批链 schema 结构断言（34 项）
-├── state_checks.py           # 状态机/门禁/环境上下文/时间戳/根因回溯 32 个正反用例
-├── report_checks.py          # 报告诚信/健壮性回归（89 项，含丝印/DFM 渲染 + 前后证据对照卡片 + 根因展示；执行能力分区断言在 plan_checks）
+├── state_checks.py           # 状态机/门禁/环境上下文/时间戳/根因回溯/环境变更提示 44 个正反用例
+├── report_checks.py          # 报告诚信/健壮性回归（92 项，含丝印/DFM 渲染 + 前后证据对照卡片 + 根因/环境变更展示 + 供应链演示区块；执行能力分区断言在 plan_checks）
 ├── apply_checks.py           # apply 白名单/replacePart 回归（23 项）
 ├── silk_checks.py            # DFM-SLK + DFM 几何测量回归（46 项，纯本地无客户端）
 ├── cli_checks.py             # 独立 CLI + 安装自检回归（87 项）
@@ -613,6 +618,7 @@ tests/
 ├── pcb_ops_checks.py         # 三个 PCB 解锁 op + 落盘判据 + 防伪造（59 项）
 ├── restore_checks.py         # 失败三方比对恢复 + 用户修改保留 + 字节级判据（34 项）
 ├── evidence_gate_checks.py   # 证据引用门禁/无引用降级/不进审批流（28 项）
+├── supply_candidates_checks.py # 供应链演示快照/候选提案/不可执行红线（63 项）
 └── evidence/                 # 运行证据（含成功链与各轮失败归档，JSON 文本）
 ```
 
@@ -681,8 +687,8 @@ python scripts/verify.py --log tests/evidence/decision-log.json \
 
 ```bash
 python tests/schema_checks.py .review/decision-log.schema.json   # 约束 schema 结构（34 项断言）
-python tests/state_checks.py                                     # 状态机/门禁/环境上下文/时间戳/根因回溯（32 项）
-python tests/report_checks.py                                    # 报告诚信/健壮性回归（89 项，含前后证据对照卡片 + 根因展示）
+python tests/state_checks.py                                     # 状态机/门禁/环境上下文/时间戳/根因回溯/环境变更提示（44 项）
+python tests/report_checks.py                                    # 报告诚信/健壮性回归（92 项，含前后证据对照卡片 + 根因/环境变更 + 供应链演示区块）
 python tests/apply_checks.py                                     # apply 白名单/replacePart 回归（23 项）
 python tests/silk_checks.py                                      # DFM-SLK + DFM 几何测量回归（46 项，无需客户端）
 python tests/cli_checks.py                                       # 独立 CLI + 安装自检回归（87 项）
@@ -691,6 +697,7 @@ python tests/interface_checks.py                                 # 接口级规�
 python tests/pcb_ops_checks.py                                   # 三个 PCB op + 落盘判据 + 防伪造（59 项）
 python tests/restore_checks.py                                   # 失败三方比对恢复 + 用户修改保留 + 字节级判据（34 项）
 python tests/evidence_gate_checks.py                              # 证据引用门禁/无引用降级/不进审批流（28 项）
+python tests/supply_candidates_checks.py                          # 供应链演示快照/候选提案/不可执行红线（63 项）
 python -m py_compile scripts/*.py jlc-review.py                   # 脚本语法（bash/Git Bash；PowerShell 不展开 *，需逐个列出）
 ```
 
@@ -730,7 +737,7 @@ python scripts/report.py \
 |---|---|---|
 | ~~`sch.setNoConnect` 等写入未接真实 EDA~~ | **已打通**（2026-12-09）：`sch.setNoConnect` + `pcb.importChanges` 已实装并通过全链，`verify` 拿到 `passed:true`；`replacePart` 受限 MVP 已实测落盘 | 仅剩 `sch.fixNetLabel` 占位，按需接入 |
 | **入库 op 的落盘判据** | op 成功只认磁盘 sha/size 变化；`save()` 返回 true 不作数 | 新增 op 时必须沿用同一判据 |
-| **供应链数据未采集** | `rules/supply-chain.json` 的 `snapshot.parts` 为 `[]`，`status: not-collected` | 按 `collectionProtocol` 采集真实 C 号与库存，填入并注明渠道与时间 |
+| **供应链数据未采集** | 权威 `snapshot.parts` 为 `[]`、`status: not-collected` → 判定仍 `indeterminate`；另有 `demoSnapshot` 合成演示集（DEMO- 占位、非实时、不参与判定）仅展示候选提案格式 | 按 `collectionProtocol` 采集真实 C 号与库存填入权威快照；演示集不得冒充真实料号 |
 | **叠层/阻抗无工程声明** | 缺数据即 `indeterminate` | 在工程中声明叠层后再对照 |
 | 本地 DRC 仅近似 | AABB 近似，同一板 8 mil→33 处、默认规则→56 处 | 仅作线索，判定只认客户端 |
 | ONLINE 模式 | 不可用 `createProject` 建本地工程 | 一律本地 `.eprj3` + `open --path` |
@@ -757,5 +764,7 @@ python scripts/report.py \
 
 > 尚未验证：`sch_Document.save()` 是否需要（本轮 SCH 已实测落盘，属待独立复验的备忘，**不计为已验证**）。
 
-> 供应链部分明确为**框架就绪、数据待采集**：`rules/supply-chain.json` 已记录一次实测探查（`design.json` 无 LCSC 字段、BOM 唯一 `Cxxxx` 为 `C0603` 封装名），因此当前没有任何真实料号，所有供应链结论一律 `indeterminate`。
+> 供应链部分明确为**框架就绪、数据待采集**：`rules/supply-chain.json` 已记录一次实测探查（`design.json` 无 LCSC 字段、BOM 唯一 `Cxxxx` 为 `C0603` 封装名），因此权威快照没有任何真实料号，所有供应链判定一律 `indeterminate`。
+>
+> 为使这一维度**可演示**，另设独立的 `demoSnapshot`（`DEMO-C####` 合成占位、非实时、非权威、不参与任何判定），由 `scripts/supply_candidates.py` 在 `plan` 阶段生成结构化 `replacePart` 候选提案，挂到 `diff.json` 的只读字段 `supplyDemoProposals`（不进 diffHash / changes / 审批流 / 工程），报告第六节展示并醒目标注"演示数据、不可直接执行"。候选**不含 libraryUuid、selectedByHuman 恒为 null**，真实写入仍须工程师人工提供 `libraryUuid + name`——"agent 不自选料号"的红线不变。
 
