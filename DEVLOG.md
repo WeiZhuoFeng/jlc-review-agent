@@ -703,3 +703,17 @@ lceda-pro session close --session <id> --destroy
 **回归**：新增 `tests/restore_checks.py`（34 项，CI/selftest 第 10 套），覆盖四决策、完整 sha 变异测试、恢复读回校验抓红、用户修改保留、未归属只报告、rename 撤销/占用保留、证据不全、多次写入取最后、报告 sha 与跨盘兜底。九套→十套，`selftest.py` 计数与帮助同步。十套全绿：`34/28/66/23/46/87/61/50/59/34`；py_compile 全过。`selftest --run-tests` 的 `ok:false` 仅因本机用户级 Skill 目录未安装（SKILL.md/reference/_repo-pointer.json 缺失），属安装动作、与代码无关，十套回归项本身全 PASS。
 
 **仍未做（边界不变）**：§3.3 视觉对照方案 A（报告证据卡片对比表）；视频录制；DSH 新窗口自动加载实测；真实 BOM/叠层快照；`edgeFit`/`keepout` 自动算法。
+
+## 交接 18：P1 视觉对照方案 A 实施（2026-12-14 22:13–）
+
+**授权**：用户「先把视觉对照的证据卡片补进 report.py」。按 `DSH交接/09-架构评审与P1方案-2026-12-14.md` §3.3 方案 A 实施，**只做结构化证据卡片**；方案 B（客户端导出截图）/ C（本地 SVG 示意）本轮未做，导出 API 仍未实测，不宣称有自动视觉对照。
+
+**新增 `report.render_change_evidence_cards(diff, apply_summary, verify)`**：把 `diff.json` 的期望侧与 `apply-summary.json` 的实测侧**按 op 名分桶 + 游标逐个对齐**（同名 op 多次不错配），每行卡片展示 操作 / 目标(kind:ref) / 期望(params+rationale) / 实测(diskChanged 业务值，如 NO_CONNECT 0→1) / 落盘前 sha / 落盘后 sha / size 变化（兼容旧简写 size+sizeDelta 还原 before）。sha 展示 12 位、title 属性保留全值。接入第六节 `render_apply_summary` 之后，不新增编号、不动既有七/八节编号。
+
+**诚信措辞（红线）**：实测来源三分支——`apply-runtime` 标「已按磁盘 sha/size 复核」；`transcribed-from-devlog` 用 warnbox 明示「本轮未复核磁盘、仅作历史对照」；无 summary 标「实测侧为空」且绝不编造 sha；只有实测无 diff 标「缺期望对照」；两边都空不渲染空节。卡片底部明确写「结构化对照，不是前后截图或自动高亮差异图；.eprj3 无可高亮 diff、客户端导出 API 未实测」。带改后复验状态行（passed:true/false）。
+
+**健壮性**：`_card_text` 统一把任意类型（dict/list/bool/数字/None）压成单行文本，明文 diff/summary 的畸形字段不崩溃；HTML 全转义；`_CARD_HASH_SIZE_KEYS` 排除已单列展示的 sha/size/writes 字段避免重复。
+
+**回归**：`tests/report_checks.py` 66→88 项，新增 5 组用例覆盖对齐展示、来源措辞、同名 op 不错配、畸形字段、完整 HTML 集成与七/八节编号。十套全绿：`34/28/88/23/46/87/61/50/59/34`；py_compile 全过。用 case3 真实证据（转录来源）生成 `_review_tmp/visual-contrast-demo/report.html` 核对：卡片标题/非截图声明/转录诚信/真实 op 对齐/真实 size 对/改后复验全部到位，未误标 apply-runtime。
+
+**仍未做（边界不变）**：方案 B/C、视频录制、DSH 新窗口自动加载实测、真实 BOM/叠层快照、`edgeFit`/`keepout` 自动算法。

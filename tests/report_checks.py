@@ -295,6 +295,108 @@ def test_silk_render():
     check(any('丝印' in p['item'] for p in pend), '丝印 indeterminate 须进待确认')
 
 
+def _card_diff():
+    return {'changes': [
+        {'op': 'sch.setNoConnect', 'target': {'kind': 'pin', 'ref': 'U1.6'},
+         'params': {}, 'rationale': 'STDBY 有意 NC'},
+        {'op': 'pcb.importChanges', 'target': {'kind': 'project', 'ref': 'case3'},
+         'rationale': '同步网表'},
+    ]}
+
+
+def _card_summary(source='apply-runtime'):
+    return {'sourceType': source, 'ops': [
+        {'op': 'sch.setNoConnect', 'target': 'U1.6', 'diskChanged': {
+            'shaBefore': 'c16e19ea69f3', 'shaAfter': 'd81096eb6ea7',
+            'sizeBefore': 352931, 'sizeAfter': 354339,
+            'noConnectBefore': 0, 'noConnectAfter': 1}},
+        {'op': 'pcb.importChanges', 'target': 'case3', 'diskChanged': {
+            'shaBefore': 'd096c5e79bb4', 'shaAfter': 'bd14d3b537af',
+            'sizeBefore': 243892, 'sizeAfter': 253483, 'sizeDelta': 9591}},
+    ]}
+
+
+def test_change_evidence_cards_aligns_plan_and_actual():
+    """P1 方案 A：diff(期望) 与 apply-summary(实测) 按 op 对齐成卡片。"""
+    h = r.render_change_evidence_cards(
+        _card_diff(), _card_summary(), {'clientDrc': {'passed': True}})
+    check('改版前后证据对照卡片' in h, '须有对照卡片标题')
+    check('非截图' in h and '不是前后截图' in h, '必须声明不是截图/视觉 diff')
+    check('U1.6' in h and 'STDBY' in h, '须展示目标与期望理由')
+    check('noConnectBefore=0' in h and 'noConnectAfter=1' in h, '须展示实测业务值 NO_CONNECT')
+    check('c16e19ea69f3' in h and 'd81096eb6ea7' in h, '须展示落盘前后 sha')
+    check('352931 → 354339' in h and '243892 → 253483' in h, '须展示完整 size 对')
+    check('passed:true' in h, '须带改后复验状态')
+
+
+def test_change_evidence_cards_honesty():
+    """诚信红线：transcribed 不声称已复核；无 summary 不编造；只有实测标缺期望。"""
+    transcribed = dict(_card_summary('transcribed-from-devlog'), source='DEVLOG.md')
+    h = r.render_change_evidence_cards(_card_diff(), transcribed)
+    check('本轮未复核磁盘' in h, 'transcribed 必须声明本轮未复核')
+    check('transcribed-from-devlog' in h, '须显示转录来源')
+    check('apply-runtime</strong>' not in h, 'transcribed 不得蹭 apply-runtime 措辞')
+    # 无 summary：只显示期望，实测侧为空，绝不出现编造 sha
+    h2 = r.render_change_evidence_cards(_card_diff(), None)
+    check('实测侧为空' in h2, '无 summary 须声明实测侧为空')
+    check('c16e19ea69f3' not in h2, '无 summary 不得编造实测 sha')
+    # 只有实测：期望侧如实标缺方案
+    h3 = r.render_change_evidence_cards({}, _card_summary())
+    check('缺 diff 方案' in h3, '只有实测须标缺期望对照')
+    # 两边都空：不渲染空节
+    check(r.render_change_evidence_cards({}, {}) == '', '无数据不渲染空卡片')
+
+
+def test_change_evidence_cards_same_op_no_mismatch():
+    """同名 op 多次出现须按游标对齐，不得把 A 的实测配到 B 的期望。"""
+    diff = {'changes': [
+        {'op': 'sch.setNoConnect', 'target': {'kind': 'pin', 'ref': 'U1.6'}, 'rationale': '第一处'},
+        {'op': 'sch.setNoConnect', 'target': {'kind': 'pin', 'ref': 'U2.3'}, 'rationale': '第二处'},
+    ]}
+    summary = {'sourceType': 'apply-runtime', 'ops': [
+        {'op': 'sch.setNoConnect', 'diskChanged': {'shaAfter': 'aaaa11112222', 'sizeAfter': 100}},
+        {'op': 'sch.setNoConnect', 'diskChanged': {'shaAfter': 'bbbb33334444', 'sizeAfter': 200}},
+    ]}
+    h = r.render_change_evidence_cards(diff, summary)
+    rows = [part for part in h.split('<tr>') if '<td>' in part]
+    row1 = next(x for x in rows if 'U1.6' in x)
+    row2 = next(x for x in rows if 'U2.3' in x)
+    check('aaaa11112222' in row1, '第一处期望须配第一份实测')
+    check('bbbb33334444' in row2, '第二处期望须配第二份实测')
+
+
+def test_change_evidence_cards_malformed():
+    """明文 diff/summary 无类型校验：畸形字段不得让报告崩溃。"""
+    diff = {'changes': [
+        {'op': 'x', 'params': 'BAD', 'rationale': 123, 'target': 'str'},
+        {'op': 'y', 'params': {'a': [1, 2], 'b': True}},
+        'not-a-dict',
+    ]}
+    summary = {'sourceType': 'apply-runtime', 'ops': [
+        {'op': 'x', 'diskChanged': 'BAD'},
+        {'op': 'y', 'diskChanged': {'size': 253483, 'sizeDelta': 9591, 'path': 42}},
+    ]}
+    try:
+        h = r.render_change_evidence_cards(diff, summary, {'passed': 'weird'})
+        ok = True
+    except Exception as exc:
+        ok = False
+        h = ''
+    check(ok, '畸形字段不得崩溃')
+    check('123' in h, '数字 rationale 应按文本展示')
+    check('243892 → 253483' in h, '旧简写 size+sizeDelta 须还原 size 对')
+
+
+def test_change_evidence_cards_in_full_html():
+    """对照卡片须进入第六节，且不影响既有七/八节编号。"""
+    h = r.build_html(
+        {'clientDrc': {}, 'localDrc': {}, 'deliverables': {'findings': []}},
+        _card_diff(), {}, {}, [], [], apply_summary=_card_summary())
+    check('改版前后证据对照卡片' in h, '完整报告须含对照卡片')
+    check('六、实测落盘数字' in h, '原第六节标题不得变化')
+    check(h.count('七、') == 1, '新增卡片不得引入"七、"重复编号')
+
+
 def main():
     test_badge_bool()
     test_reliability_wording()
@@ -312,6 +414,11 @@ def main():
     test_reason_non_string_rationale()
     test_addDecap_pending_not_placeholder()
     test_silk_render()
+    test_change_evidence_cards_aligns_plan_and_actual()
+    test_change_evidence_cards_honesty()
+    test_change_evidence_cards_same_op_no_mismatch()
+    test_change_evidence_cards_malformed()
+    test_change_evidence_cards_in_full_html()
     print('REPORT CHECKS PASSED (%d checks)' % CHECKS)
 
 

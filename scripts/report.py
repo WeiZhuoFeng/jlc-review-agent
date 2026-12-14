@@ -374,6 +374,179 @@ def render_apply_summary(summary) -> str:
     return "\n".join(out)
 
 
+def _card_text(value, limit: int = 160) -> str:
+    """把期望/实测值压成可读单行文本；任意类型都不抛异常（明文 diff 无类型校验）。"""
+    def scalar(v):
+        if isinstance(v, bool):
+            return "true" if v else "false"
+        if v is None:
+            return "—"
+        return str(v)
+
+    if value is None:
+        return "—"
+    if isinstance(value, dict):
+        text = "；".join("%s=%s" % (k, scalar(v))
+                        for k, v in list(value.items())[:6])
+    elif isinstance(value, (list, tuple)):
+        text = "；".join(scalar(x) for x in list(value)[:8])
+    else:
+        text = scalar(value)
+    return (text[:limit] + "…") if len(text) > limit else (text or "—")
+
+
+# diskChanged 里已由独立列展示的字段，不再重复进"实测业务值"列。
+_CARD_HASH_SIZE_KEYS = {
+    'sha256', 'shaBefore', 'shaAfter', 'beforeSha', 'afterSha',
+    'sizeBefore', 'sizeAfter', 'sizeDelta', 'size', 'writes',
+}
+
+
+def _card_size_pair(dc: dict) -> str:
+    """size 展示：优先前后绝对值；旧简写 size+sizeDelta 还原 before。"""
+    sb = dc.get('sizeBefore')
+    sa = dc.get('sizeAfter')
+    if sa is None:
+        sa = dc.get('size')
+    delta = dc.get('sizeDelta')
+    if sb is None and sa is not None and delta:
+        try:
+            sb = sa - delta
+        except (TypeError, ValueError):
+            pass
+    if sb is not None and sa is not None:
+        return "%s → %s" % (sb, sa)
+    if sa is not None:
+        return str(sa) + ((" (+%s)" % delta) if delta else "")
+    return "—"
+
+
+def render_change_evidence_cards(diff, apply_summary, verify=None) -> str:
+    """改版前后证据对照卡片（P1 方案 A）：按 op 对齐 diff(期望) 与 apply-summary(实测)。
+
+    这是**结构化对照，不是前后截图、不是自动高亮视觉 diff**。只展示已有落盘证据，
+    不产生新结论。任一来源缺失都如实标注，绝不编造实测值或"已复核"措辞。
+    """
+    raw_changes = (diff or {}).get('changes') or []
+    summary = apply_summary or {}
+    raw_ops = summary.get('ops') or []
+    changes = raw_changes if isinstance(raw_changes, list) else []
+    ops = raw_ops if isinstance(raw_ops, list) else []
+    if not changes and not ops:
+        return ""
+
+    source = summary.get('sourceType') or '未提供'
+    reliable = source == 'apply-runtime'
+    out = ['<h3>改版前后证据对照卡片（结构化对照，非截图）</h3>']
+    if not ops:
+        out.append('<div class="warnbox">未提供 apply-summary.json 或本轮无实测 op：'
+                   '<strong>实测侧为空</strong>（可能尚未执行 apply）。'
+                   '卡片只展示计划期望，不据此编造实测数字。</div>')
+    elif not reliable:
+        out.append('<div class="warnbox"><strong>实测数字来源：%s（%s）</strong>——'
+                   '这些数字是人工转录，<strong>本轮未复核磁盘</strong>，'
+                   '仅作历史对照，不作为当前工程的实测证据。</div>' % (
+                       esc(source), esc(summary.get('source') or '未注明来源')))
+    else:
+        out.append('<div class="note">实测数字来源：<strong>apply-runtime</strong>'
+                   '（apply.py 成功后落盘，各 op 已按磁盘 sha / size 复核）；'
+                   '期望侧来自 diff 方案明文，仅作对照，不代表权威判定。</div>')
+
+    vd = ((verify or {}).get('clientDrc') or {})
+    passed = vd.get('passed')
+    if passed is None:
+        passed = (verify or {}).get('passed')
+    if passed is not None:
+        out.append('<p class="meta">改后复验（详见第四节）：%s。</p>' % badge(
+            passed, "passed:%s" % ("true" if passed is True else "false")))
+
+    out.append('<table><tr><th>#</th><th>操作</th><th>目标</th>'
+               '<th>期望（diff 方案）</th><th>实测（apply 落盘）</th>'
+               '<th>落盘前 sha</th><th>落盘后 sha</th><th>size 变化</th></tr>')
+
+    # 按 op 名分桶 + 游标逐个匹配：同名 op 多次出现也不错位。
+    buckets = {}
+    for op in ops:
+        if isinstance(op, dict):
+            buckets.setdefault(str(op.get('op')), []).append(op)
+    cursors = {}
+
+    def disk_of(op):
+        dc = op.get('diskChanged') or op.get('schematic') or op.get('pcb') or {}
+        return dc if isinstance(dc, dict) else {}
+
+    rows = []
+    for ch in changes:
+        if not isinstance(ch, dict):
+            continue
+        opname = str(ch.get('op') or '未提供')
+        idx = cursors.get(opname, 0)
+        cursors[opname] = idx + 1
+        matched = buckets.get(opname, [])
+        m = matched[idx] if idx < len(matched) else None
+
+        target = ch.get('target')
+        if isinstance(target, dict):
+            target_text = "%s: %s" % (target.get('kind', ''), target.get('ref', ''))
+        else:
+            target_text = str(target or '')
+
+        expect = []
+        params = ch.get('params')
+        if isinstance(params, dict) and params:
+            expect.append(_card_text(params))
+        why = ch.get('rationale') or ch.get('note')
+        if why:
+            expect.append("理由：" + _card_text(why))
+        expect_text = "；".join(expect) if expect else "—"
+
+        if m is None:
+            actual_text, sha_b, sha_a, size_text = "未提供实测（该 op 未执行）", None, None, "—"
+        else:
+            dc = disk_of(m)
+            biz = ["%s=%s" % (k, _card_text(v, 60)) for k, v in dc.items()
+                   if k not in _CARD_HASH_SIZE_KEYS]
+            actual_text = "；".join(biz) if biz else "仅 sha / size 变化"
+            sha_b = dc.get('shaBefore') or dc.get('beforeSha')
+            sha_a = dc.get('shaAfter') or dc.get('afterSha')
+            size_text = _card_size_pair(dc)
+
+        rows.append((opname, target_text.strip(': '), expect_text,
+                     actual_text, sha_b, sha_a, size_text))
+
+    if not changes:
+        # 只有实测、没有 diff：期望侧如实标"缺方案对照"。
+        for op in ops:
+            if not isinstance(op, dict):
+                continue
+            dc = disk_of(op)
+            biz = ["%s=%s" % (k, _card_text(v, 60)) for k, v in dc.items()
+                   if k not in _CARD_HASH_SIZE_KEYS]
+            rows.append((str(op.get('op') or '未提供'),
+                         str(op.get('target') or '—'),
+                         "缺 diff 方案，无期望对照",
+                         ("；".join(biz) if biz else "实测见右侧 sha / size"),
+                         dc.get('shaBefore') or dc.get('beforeSha'),
+                         dc.get('shaAfter') or dc.get('afterSha'),
+                         _card_size_pair(dc)))
+
+    for n, (opname, target, expect, actual, sha_b, sha_a, size) in enumerate(rows, 1):
+        out.append("<tr><td>%d</td><td><code>%s</code></td><td>%s</td>"
+                   "<td>%s</td><td>%s</td>"
+                   "<td><code title=\"%s\">%s</code></td>"
+                   "<td><code title=\"%s\">%s</code></td><td>%s</td></tr>" % (
+                       n, esc(opname), esc(target), esc(expect), esc(actual),
+                       esc(sha_b or ''), esc(short_hash(sha_b) or '—'),
+                       esc(sha_a or ''), esc(short_hash(sha_a) or '—'),
+                       esc(size)))
+    out.append("</table>")
+    out.append('<p class="meta">说明：本卡片是结构化证据对照（操作 / 目标 / '
+               '期望 / 实测 / 落盘 sha / size），<strong>不是前后截图或自动高亮差异图</strong>。'
+               '.eprj3 无可高亮的文本 diff，客户端截图导出 API 未实测，'
+               '本项目不宣称自动视觉对照。如需真截图，请提供改前 / 改后图片走下一节并排展示。</p>')
+    return "\n".join(out)
+
+
 def render_compare(before: str | None, after: str | None) -> str:
     """前后截图并排对照；只展示用户提供的图，不生成、不标注工程内容。"""
     if not before and not after:
@@ -633,7 +806,9 @@ def build_html(inspect, diff, verify, log, pending, sources, apply_summary=None,
     # 转录数据不是“实测”——标题随来源变，避免把历史案例说成本轮实测（诚信红线）。
     apply_title = ("六、实测落盘数字" if _as.get("sourceType") == "apply-runtime"
                    else "六、历史案例数字（未复核）")
-    apply_section = ["<h2>%s</h2>" % apply_title, render_apply_summary(apply_summary)]
+    apply_section = ["<h2>%s</h2>" % apply_title,
+                     render_apply_summary(apply_summary),
+                     render_change_evidence_cards(diff, apply_summary, verify)]
 
     timeline = ["<h2>七、审批链时间线</h2>", render_timeline(log)]
 

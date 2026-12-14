@@ -195,7 +195,7 @@ lceda-pro doctor        # 期望 ok:true / connected:true / versionMatch:true
 # 具体检查命令见「审查 Skill → 运行」，按你的工程路径替换参数
 python tests/schema_checks.py .review/decision-log.schema.json   # 34 项断言
 python tests/state_checks.py                                     # 28 项状态/门禁/环境上下文/时间戳用例
-python tests/report_checks.py                                    # 66 项报告回归断言
+python tests/report_checks.py                                    # 88 项报告回归断言（含前后证据对照卡片）
 python tests/apply_checks.py                                     # 23 项 apply 回归
 python tests/silk_checks.py                                      # 46 项 DFM-SLK 回归（无需客户端）
 python tests/cli_checks.py                                       # 87 项独立 CLI（路由/防后门/help/端到端）
@@ -210,7 +210,7 @@ python install/selftest.py --run-tests                            # 安装自检
 
 | 范围 | 脚本 | 是否需嘉立创客户端 | 运行方式 |
 |---|---|---|---|
-| 结构/状态机/apply/报告/丝印/CLI/方案标注/接口级规则/PCB op | 上面 9 套 `tests/*_checks.py` | ❌ 不需要（纯标准库 + 本地文件） | **CI 强制**：push/PR 到 `main` 时由 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) 自动跑；本地也可手动跑 |
+| 结构/状态机/apply/报告/丝印/CLI/方案标注/接口级规则/PCB op/失败恢复 | 上面 10 套 `tests/*_checks.py` | ❌ 不需要（纯标准库 + 本地文件） | **CI 强制**：push/PR 到 `main` 时由 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) 自动跑；本地也可手动跑 |
 | 真实 EDA 落盘（setNoConnect/importChanges/replacePart） | `tests/case1.md` ~ `case4.md` | ✅ 需要 `lceda-pro` + 官方 bridge | **手动**：客户端环境不具备，CI 不跑；实测数字见各 case 文档与 `tests/evidence/` |
 
 丝印、DFM 几何与 `pcb_ops_checks.py` 共用已入库的 `examples/li-ion-555-breathing.eprj3` 作 fixture（其 PCB 的 sha256 已作为断言写进 `silk_checks.py`，与历史 `case5` 为同一份），CI checkout 后能真跑 46/59 项，不会静默跳过造成假绿。新增的第 9 套用 fake 会话验证「API 返回成功但磁盘没变」必须报错，并用变异测试确认断言不是恒真；真实客户端端到端证据归档在 `tests/evidence/pcb-ops-unlock-2026-12-14/`，CI 不跑客户端。
@@ -547,7 +547,7 @@ node scripts/eda.js run --dir <project>.eprj3 --file export.js --pcb --save
 - [x] ≥3 个可运行测试案例（真实工程实跑）
 - [ ] LLM 语义审查层（需求一致性判定）
 - [x] 写入白名单接真实 EDA + 网表同步（Import Changes），打通复验闭环（2026-12-09，`passed:true`）
-- [x] 证据可视化：HTML 审查报告 + 待人工确认区块 + 审批链时间线 + 实测数字 + 前后截图对照（2026-12-10）
+- [x] 证据可视化：HTML 审查报告 + 待人工确认区块 + 审批链时间线 + 实测数字 + 前后截图对照（2026-12-10）+ 前后证据对照卡片（结构化对照、非截图，2026-12-14）
 - [x] 一键安装脚本（路径自动探测）+ Skill 自动加载脚本（2026-12-10）
 - [x] `apply.py` 加 `--summary`：新跑次成功后可直接落盘 apply-summary.json（`sourceType=apply-runtime`）；**仓库内 case3 样例仍是早期 DEVLOG 转录**（`transcribed-from-devlog`），未用新参数重跑，故保留历史来源标注
 - [x] 复测 beta 写 API 并解锁三个 PCB op（2026-12-14，用户授权；`silkAvoid` 本地确定性 + `edgeFit`/`keepout` 客户端参数驱动，端到端落盘证据齐备）
@@ -590,13 +590,13 @@ scripts/
 ├── silk_avoid.py             # pcb.silkAvoid：本地确定性平移封装内丝印 + detect 复检（最小 diff）
 ├── interface_check.py        # 接口级确定性规则引擎：10 条网表拓扑/参数检查 + 证据卡片
 ├── decap.py                  # 去耦建议（suggest-only）+ 安全手动清单
-├── report.py                 # 证据 JSON → 单页 HTML 报告（只读，含待确认+审批时间线+证据卡片）
+├── report.py                 # 证据 JSON → 单页 HTML 报告（只读，含待确认+审批时间线+接口证据卡片+前后证据对照卡片）
 └── _drc_probe.js             # 客户端 DRC 探测（供 eda.js run 执行）
 tests/
 ├── case1.md ~ case4.md       # 四个可运行案例（case4 为 replacePart 实测）
 ├── schema_checks.py          # 审批链 schema 结构断言（34 项）
 ├── state_checks.py           # 状态机/门禁/环境上下文/时间戳 28 个正反用例
-├── report_checks.py          # 报告诚信/健壮性回归（66 项，含丝印/DFM 渲染；执行能力分区断言在 plan_checks）
+├── report_checks.py          # 报告诚信/健壮性回归（88 项，含丝印/DFM 渲染 + 前后证据对照卡片；执行能力分区断言在 plan_checks）
 ├── apply_checks.py           # apply 白名单/replacePart 回归（23 项）
 ├── silk_checks.py            # DFM-SLK + DFM 几何测量回归（46 项，纯本地无客户端）
 ├── cli_checks.py             # 独立 CLI + 安装自检回归（87 项）
@@ -673,7 +673,7 @@ python scripts/verify.py --log tests/evidence/decision-log.json \
 ```bash
 python tests/schema_checks.py .review/decision-log.schema.json   # 约束 schema 结构（34 项断言）
 python tests/state_checks.py                                     # 状态机/门禁/环境上下文/时间戳（28 项）
-python tests/report_checks.py                                    # 报告诚信/健壮性回归（66 项）
+python tests/report_checks.py                                    # 报告诚信/健壮性回归（88 项，含前后证据对照卡片）
 python tests/apply_checks.py                                     # apply 白名单/replacePart 回归（23 项）
 python tests/silk_checks.py                                      # DFM-SLK + DFM 几何测量回归（46 项，无需客户端）
 python tests/cli_checks.py                                       # 独立 CLI + 安装自检回归（87 项）
@@ -686,7 +686,7 @@ python -m py_compile scripts/*.py jlc-review.py                   # 脚本语法
 
 `tests/schema_checks.py` 校验 `.review/decision-log.schema.json` 的关键约定：7 状态白名单、`rejected → plan`、`apply` 必带批准、`ts` 带时区、路径为仓库相对、`entryHash`/`prevHash` 哈希链。改动 schema 后应先跑它。
 
-`tests/report_checks.py` 把三轮独立评审发现的诚信/健壮性问题固化成断言：徽章 bool 上色、转录数字不得谎称"已按磁盘复核"、两种 `diskChanged` 结构的 size / `NO_CONNECT` 对齐、无扩展名截图降级、`collect_pending` 三类不确定来源、Windows 盘符路径的证据引用解析、非字符串 `rationale` 不崩溃、`sch.addDecap` 不被误写成占位 op。改动 `report.py` / `verify.py` 后应先跑它。
+`tests/report_checks.py` 把三轮独立评审发现的诚信/健壮性问题固化成断言：徽章 bool 上色、转录数字不得谎称"已按磁盘复核"、两种 `diskChanged` 结构的 size / `NO_CONNECT` 对齐、无扩展名截图降级、`collect_pending` 三类不确定来源、Windows 盘符路径的证据引用解析、非字符串 `rationale` 不崩溃、`sch.addDecap` 不被误写成占位 op。P1 方案 A 的前后证据对照卡片另有断言：期望/实测按 op 对齐、同名 op 不错配、transcribed 不声称已复核、无 summary 不编造实测、畸形字段不崩溃。改动 `report.py` / `verify.py` 后应先跑它。
 
 `tests/silk_checks.py` 把 DFM-SLK 实测踩坑固化成断言：按 FOOTPRINT 块隔离（不同封装同名图元不混算）、ARC 圆弧段跳过不误报、真实工程恰好 1 处真阳性、构造干净工程判 pass（非零非恒定）、不存在路径 `indeterminate`、阈值覆盖来源、无硬编码绝对路径。改动 `pcb_silk.py` 后应先跑它。
 
@@ -698,7 +698,7 @@ python -m py_compile scripts/*.py jlc-review.py                   # 脚本语法
 - `verify` 先把 `verify.json` 落盘，再把它的 `sha256` 写进状态条目的 `evidence`，判定可回溯到原始证据
 - `apply` 前必做工程快照；失败时三方比对恢复：只回滚 agent 能证明写过且之后无人动过的文件（`restored: byte-exact`），审批等待期用户手动修改一律保留（`userEditsPreserved` / `unattributedChanges`），证据不全标 `unverifiable` 不动手。逐文件报告落 `_review_tmp/restore-reports/` 并作为 `artifact` evidence 写入 `aborted` 条目
 
-**HTML 审查报告**：`scripts/report.py` 把证据 JSON 渲染成单页 HTML（含"待人工确认"区块与审批链时间线），纯标准库、只读证据、离线可打开：
+**HTML 审查报告**：`scripts/report.py` 把证据 JSON 渲染成单页 HTML（含"待人工确认"区块、审批链时间线与第六节"改版前后证据对照卡片"），纯标准库、只读证据、离线可打开。第六节卡片把 `diff.json` 的期望侧与 `apply-summary.json` 的实测侧按 op 对齐，展示目标/期望/实测/落盘前后 sha/size 变化，并明确区分"已按磁盘复核（apply-runtime）"与"人工转录未复核（transcribed）"；它是**结构化对照，不是前后截图或自动高亮差异图**（`.eprj3` 无可高亮文本 diff，客户端截图导出 API 未实测）：
 
 ```bash
 python scripts/report.py \
@@ -709,7 +709,7 @@ python scripts/report.py \
   --apply-summary tests/evidence/case3/apply-summary.json \
   --rules-dir rules \
   --out tests/evidence/case3/report.html
-# 可选：--before sch-before.png --after sch-after.png 生成前后截图并排对照
+# 可选：--before sch-before.png --after sch-after.png 生成前后截图并排对照（用户提供的真截图，第八节）
 ```
 
 样例产物见 [tests/evidence/case3/report.html](tests/evidence/case3/report.html)。报告只负责展示，哈希链完整性请用 `scripts/state.py check` 独立校验。
@@ -724,6 +724,7 @@ python scripts/report.py \
 | **叠层/阻抗无工程声明** | 缺数据即 `indeterminate` | 在工程中声明叠层后再对照 |
 | 本地 DRC 仅近似 | AABB 近似，同一板 8 mil→33 处、默认规则→56 处 | 仅作线索，判定只认客户端 |
 | ONLINE 模式 | 不可用 `createProject` 建本地工程 | 一律本地 `.eprj3` + `open --path` |
+| 前后视觉对照无自动渲染 | 报告第六节是结构化证据对照卡片（op / 目标 / 期望 / 实测 / 落盘 sha / size），**不是前后截图或自动高亮差异图**；`.eprj3` 无可高亮文本 diff，客户端截图导出 API 未实测 | 如需真截图，用 `--before` / `--after` 提供用户自带图片走第八节并排；方案 B（客户端导出）/ C（本地 SVG）待评估，未实测前不宣称 |
 | verbose DRC 在 4.1.128 会挂死 | 类别采集改为独立会话 + 60s 预算，拿不到写 `null` | 判定只用 `check(true,false,false)` 布尔值 |
 
 ### 闭环已打通（2026-12-09）
