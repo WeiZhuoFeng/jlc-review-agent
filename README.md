@@ -146,6 +146,8 @@ lceda-pro doctor
 
 > 用审查 Skill 检查 `<你的工程>.eprj3`，给出问题清单和改版方案
 
+**检查的是"工程"，不是当前打开的那一张原理图或一块 PCB。** 脚本按 `.eprj3` 文件夹读取里面的 `sch/`（原理图）与 `pcb/`（PCB），检查会同时覆盖 PCB 的 DRC、原理图 ↔ PCB 网表比对、DFM 等。所以对话里要说"工程"并给出本地路径，别说"我打开了一张原理图/PCB"——那样既拿不到路径，也只检查一半。"打开"其实是两件事：在客户端打开工程窗口让 `doctor` 的 `connected:true`（你本人做），以及把工程路径告诉 Agent（让它知道读哪个文件夹），两者都给才顺畅。
+
 没有本地工程可用嘉立创 EDA 专业版打开后另存为本地，或用官方 `easyeda-eprj3` skill 由 `design.json` 构造。Agent 按 `inspect → plan → await_confirm → apply → verify` 走、在确认处停下等你批准的完整流程，见下面[路径 A：对话式](#路径-a对话式主用法)。
 
 ### 常见坑
