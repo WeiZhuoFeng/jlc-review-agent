@@ -267,6 +267,31 @@ def test_install_selftest():
         check(data['ok'] and all(c['ok'] for c in data['checks']), '安装齐全时 ok 应为 true')
         check(data['dshAutoLoadVerified'] is False, '自检不得冒充已验证 DSH 自动加载')
 
+        # 证据驱动：无证据 false；证据不全 false；证据齐全 verified=true 才回显 true
+        ev_dir = os.path.join(repo, 'install')
+        ev_path = os.path.join(ev_dir, 'autoload-evidence.json')
+        good = {
+            'verified': True, 'verifiedOn': '2026-12-15',
+            'verdict': 'auto-load-effective', 'method': '本人新窗口实测',
+            'observed': ['新窗口识别 Skill 并停在 await_confirm'],
+            'reportedBy': '本人',
+        }
+        with open(ev_path, 'w', encoding='utf-8') as f:
+            json.dump(good, f)
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            st.main(args)
+        check(json.loads(buf.getvalue())['dshAutoLoadVerified'] is True,
+              '证据齐全且 verified=true 时应回显已验证')
+        with open(ev_path, 'w', encoding='utf-8') as f:
+            json.dump({'verified': True}, f)  # 字段不全
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            st.main(args)
+        check(json.loads(buf.getvalue())['dshAutoLoadVerified'] is False,
+              '证据字段不全时必须回落 false，不得冒充')
+        os.remove(ev_path)
+
         # 指针指错仓库 → 必须失败
         with open(pointer, 'w', encoding='utf-8') as f:
             json.dump({'repoRoot': os.path.join(tmp, 'wrong')}, f)

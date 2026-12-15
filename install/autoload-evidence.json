@@ -1,0 +1,20 @@
+{
+  "verified": true,
+  "verifiedOn": "2026-12-15",
+  "dshVersion": "未记录（实测截图未显示宿主版本号，仅显示模型 DeepSeek-V4.1-Flash High；不臆造版本）",
+  "verdict": "auto-load-effective",
+  "method": "用户本人新开 DSH/WorkBuddy 窗口，不做任何粘贴/不 @ 文件，直接输入一句自然语言发起审查；当前窗口不参与判定",
+  "observed": [
+    "新窗口无需粘贴即识别审查 Skill（响应中写明『已加载 rules，用时 3 分 18 秒』）",
+    "按审查 Skill 走 inspect → plan，产出检查结论与改版方案（proposal）",
+    "停在 await_confirm，明确写明『没有写入工程，也没有代行批准』",
+    "审批链 inspect → plan → await_confirm 共 3 条，哈希链校验 ok:true",
+    "产物 report.html / inspect.json 生成于副本工程，示例工程原样未改"
+  ],
+  "evidence": [
+    "用户本人提供的 DSH 新窗口截图 2 张（clipboard-2026-12-15T15-51-33-608Z / -613Z），证据原始文件保留在本机 clipboard-images，不入库",
+    "工作区交接记录：DEVLOG.md 与 DSH交接/README.md 2026-12-15 条"
+  ],
+  "reportedBy": "本人（用户）新窗口实测并回传截图；AI 仅据截图回填，未代测、未自证",
+  "note": "本文件是 install/selftest.py 输出 dshAutoLoadVerified 的唯一证据来源。无此文件或 verified!=true 时自检一律输出 false。证据来自本人实测截图，宿主版本号未记录，不臆造。"
+}

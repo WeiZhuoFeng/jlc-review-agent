@@ -100,8 +100,8 @@ lceda-pro mode query    # 记录运行模式（ONLINE / HALF_OFFLINE / OFFLINE�
 
 - 在 DSH / WorkBuddy 里把 `skills/review/SKILL.md`（连同 `skills/review/reference/api-names.md`）作为 Skill 加载，或直接在会话里喂给它并说"按这个 SKILL.md 执行"
 - WorkBuddy 侧可跑 `install/install-skill.ps1`（或 `.sh`），把 Skill 复制到用户级技能目录 `~/.workbuddy/skills/reviews/` 尝试自动加载；脚本同时生成 `install/START_PROMPT.txt`，DSH 新窗口可直接粘贴
-- **安装自检（正式步骤）**：`python install/selftest.py --run-tests`，输出 `ok:true` 才算装好；它检查 Skill 本体、仓库指针、规则/schema/测试/CLI 和十二套回归，并明确标注 `dshAutoLoadVerified:false`（自动加载仍须本人新窗口实测，步骤见工作区 `DSH交接/10-…`）。可用 `--skill-dir` 指定非默认目录，`--out` 落盘 JSON 证据
-- **DSH 是否有启动自动扫描机制尚未确认**；若未自动加载，每个新窗口粘贴一次 `START_PROMPT.txt` 即可——Skill 不保证跨窗口生效（这是"明明配好了却不知道怎么用"的最常见原因）
+- **安装自检（正式步骤）**：`python install/selftest.py --run-tests`，输出 `ok:true` 才算装好；它检查 Skill 本体、仓库指针、规则/schema/测试/CLI 和十二套回归。字段 `dshAutoLoadVerified` 由实测证据文件 `install/autoload-evidence.json` 驱动——**无证据一律 `false`，自检脚本绝不冒充已验证**。可用 `--skill-dir` 指定非默认目录，`--out` 落盘 JSON 证据
+- **DSH 自动加载：已于 2026-12-15 由本人新窗口实测确认生效**（新窗口无需粘贴即识别 Skill、按 `inspect→plan→await_confirm` 走并停在确认处、不自行写工程；审批链 3 条哈希校验通过）。证据见 `install/autoload-evidence.json`，宿主版本号截图未显示故记为"未记录"，不臆造。步骤与判定标准见工作区 `DSH交接/10-…`、`11-…`。换环境/换机器时证据不随之迁移，需各自实测
 - 加载后 Agent 才具备 `inspect → plan → await_confirm → apply → verify` 的全流程能力
 
 ### 第三层：检查你自己的板
@@ -197,7 +197,7 @@ python tests/state_checks.py                                     # 44 项状态/
 python tests/report_checks.py                                    # 92 项报告回归断言（含前后证据对照卡片 + 根因/环境变更展示 + 供应链演示区块）
 python tests/apply_checks.py                                     # 23 项 apply 回归
 python tests/silk_checks.py                                      # 46 项 DFM-SLK 回归（无需客户端）
-python tests/cli_checks.py                                       # 87 项独立 CLI（路由/防后门/help/端到端）
+python tests/cli_checks.py                                       # 89 项独立 CLI（路由/防后门/help/端到端/自检证据驱动）
 python tests/plan_checks.py                                      # 61 项执行能力标注/报告分区/防伪造回归
 python tests/interface_checks.py                                 # 50 项接口级规则/证据卡片/stale 标记回归
 python tests/pcb_ops_checks.py                                   # 59 项三个 PCB op/落盘判据/防伪造回归
@@ -449,16 +449,17 @@ python -c "import json,sys; d=json.load(open(sys.argv[1],encoding='utf-8')); pri
 
 > 演示视频不在本仓库交付、也不在 GitHub README 中展示，由作者自行处理赛事视频材料。
 
-### DSH 自动加载行为实测（消除"装好了用不了"）
+### DSH 自动加载行为实测（2026-12-15 已实测：生效）
 
-本作品不依赖宿主自动加载——独立 CLI（`python jlc-review.py`）在任何宿主下都能跑。若仍想确认 DSH 对话式用法，按下面实测一次并记录：
+本作品不依赖宿主自动加载——独立 CLI（`python jlc-review.py`）在任何宿主下都能跑。DSH 对话式用法已于 **2026-12-15 由本人在全新窗口实测**，结论：**自动加载生效**。
 
-1. 跑 `install/install-skill.ps1`（或 `.sh`），再跑 `python install/selftest.py --run-tests`；只有 JSON 里 `ok:true` 才算“装好了”（自检不验证宿主自动加载）。
-2. **开一个全新对话窗口**（不是当前窗口），直接问："审查 Skill 加载了吗？"，不要粘贴 `START_PROMPT.txt`。
-3. 判断：
-   - 若新窗口能直接识别并按 `inspect→plan→await_confirm→apply→verify` 走 → 自动加载生效，写入 README 安装步骤。
-   - 若新窗口不认识该 Skill → **确认不自动加载**；`install/START_PROMPT.txt` 的粘贴已是安装流程正式一步（每个新窗口粘一次）。
-4. 把实测结论（DSH 版本、是否自动加载）回填本 README 与 DEVLOG，避免"是否自动加载尚未确认"长期悬置。
+**实测过程与结论**：
+1. 跑 `install/install-skill.ps1`（或 `.sh`），再跑 `python install/selftest.py --run-tests`，JSON `ok:true`、`dshAutoLoadVerified` 当时为 `false`（自检此刻尚无证据，如实输出）。
+2. 开一个**全新对话窗口**（不是当前窗口），不 `@` 任何文件、不粘贴 `START_PROMPT.txt`，直接输入："用审查 Skill 检查示例工程 examples/li-ion-555-breathing.eprj3"。
+3. 观察：新窗口无需粘贴即识别审查 Skill（"已加载 rules，用时 3 分 18 秒"），按 `inspect→plan` 产出检查结论与改版方案，**停在 `await_confirm`**，明确写明"没有写入工程，也没有代行批准"；审批链 3 条、哈希校验 `ok:true`，产物生成于副本工程、示例原样未改 → **自动加载生效**。
+4. 结论已回填本 README、`install/autoload-evidence.json`（证据源）与工作区 DEVLOG。**宿主 DSH/WorkBuddy 版本号在截图中未显示，记为"未记录"，不臆造具体版本**。
+
+**复测方法**（换机器/换环境需重新实测，证据不跨环境迁移）：按上面 1–3 在新窗口再跑一次；把结论写入 `install/autoload-evidence.json`（`verified:true` + 日期 + observed），`selftest.py` 才会回显 `dshAutoLoadVerified:true`；无证据或证据不全一律 `false`。完整步骤见工作区 `DSH交接/10-…`、`11-…`。
 
 > 无论实测结果如何，独立 CLI 都是不依赖该机制的兜底入口。
 
@@ -553,7 +554,7 @@ node scripts/eda.js run --dir <project>.eprj3 --file export.js --pcb --save
 - [x] 工程数据路线拍板（本地 `.eprj3`）
 - [x] 仓库脚手架与记录归档
 - [x] 只读检查器（规则引擎部分，含 DFM/交付物检查）
-- [x] 改版 diff 生成与审批状态机（7 状态 + 哈希链，十二套自检 34/44/92/23/46/87/61/50/59/34/28/63 项全通过，CI 自动跑）
+- [x] 改版 diff 生成与审批状态机（7 状态 + 哈希链，十二套自检 34/44/92/23/46/89/61/50/59/34/28/63 项全通过，CI 自动跑）
 - [x] 写入白名单与快照 + 失败三方比对恢复（byte-exact 回滚、保留用户手动修改）
 - [x] ≥3 个可运行测试案例（真实工程实跑）
 - [ ] LLM 语义审查层（需求一致性判定）
@@ -612,7 +613,7 @@ tests/
 ├── report_checks.py          # 报告诚信/健壮性回归（92 项，含丝印/DFM 渲染 + 前后证据对照卡片 + 根因/环境变更展示 + 供应链演示区块；执行能力分区断言在 plan_checks）
 ├── apply_checks.py           # apply 白名单/replacePart 回归（23 项）
 ├── silk_checks.py            # DFM-SLK + DFM 几何测量回归（46 项，纯本地无客户端）
-├── cli_checks.py             # 独立 CLI + 安装自检回归（87 项）
+├── cli_checks.py             # 独立 CLI + 安装自检回归（89 项）
 ├── plan_checks.py            # 执行能力标注/报告分区/防伪造（61 项，含报告分区三态与防 diff 伪造断言）
 ├── interface_checks.py       # 接口级规则/证据卡片/stale 标记（50 项）
 ├── pcb_ops_checks.py         # 三个 PCB 解锁 op + 落盘判据 + 防伪造（59 项）
@@ -691,7 +692,7 @@ python tests/state_checks.py                                     # 状态机/门
 python tests/report_checks.py                                    # 报告诚信/健壮性回归（92 项，含前后证据对照卡片 + 根因/环境变更 + 供应链演示区块）
 python tests/apply_checks.py                                     # apply 白名单/replacePart 回归（23 项）
 python tests/silk_checks.py                                      # DFM-SLK + DFM 几何测量回归（46 项，无需客户端）
-python tests/cli_checks.py                                       # 独立 CLI + 安装自检回归（87 项）
+python tests/cli_checks.py                                       # 独立 CLI + 安装自检回归（89 项）
 python tests/plan_checks.py                                      # 执行能力标注/报告分区/防伪造（61 项）
 python tests/interface_checks.py                                 # 接口级规则 + 证据卡片 + stale 标记（50 项）
 python tests/pcb_ops_checks.py                                   # 三个 PCB op + 落盘判据 + 防伪造（59 项）

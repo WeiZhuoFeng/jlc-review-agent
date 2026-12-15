@@ -36,7 +36,7 @@ jobs:
       - name: silk（DFM-SLK + DFM 几何测量，46 项）
         run: python tests/silk_checks.py
 
-      - name: cli（独立 CLI + 安装自检，87 项）
+      - name: cli（独立 CLI + 安装自检，89 项）
         run: python tests/cli_checks.py
 
       - name: plan（执行能力标注 + 报告分区 + 防伪造，61 项）

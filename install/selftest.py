@@ -14,8 +14,10 @@
   python install/selftest.py --skill-dir /path/to/skills/reviews --out evidence.json
 
 输出：stdout 是 JSON（含 ok / checks / ts）；--out 同时落盘同一份 JSON。
-退出码：0 全部通过；1 有失败项。DSH 是否自动加载 *不在此自检范围内*，
-因为那需要在一个全新 DSH 窗口实测；本脚本只保证“装好了、能被加载”。
+退出码：0 全部通过；1 有失败项。DSH 是否自动加载 *不由本脚本判定*——
+那需要用户本人在全新 DSH 窗口实测。本脚本只在仓库存在合法实测证据文件
+（install/autoload-evidence.json 且 verified=true）时，才如实回显
+dshAutoLoadVerified:true；无证据或证据不全一律 false，绝不冒充已验证。
 """
 from __future__ import annotations
 
@@ -152,6 +154,38 @@ def run_regressions(results, repo: str):
             add_result(results, 'regression-' + name, False, '运行失败：%s' % exc)
 
 
+def read_autoload_evidence(repo: str) -> dict:
+    """读取人工实测证据，决定 dshAutoLoadVerified。
+
+    只有证据文件存在、verified 为 true、且具备判定所需的最小字段时，
+    才回显已验证；其余情况一律 false —— 自检脚本自身绝不冒充已验证。
+    """
+    empty = {'verified': False, 'reason': 'no-evidence',
+             'verifiedOn': None, 'dshVersion': None}
+    path = os.path.join(repo, 'install', 'autoload-evidence.json')
+    if not os.path.isfile(path):
+        return empty
+    try:
+        with open(path, encoding='utf-8') as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return {**empty, 'reason': 'unreadable-evidence'}
+    required = ('verified', 'verifiedOn', 'verdict', 'method', 'observed', 'reportedBy')
+    if not all(k in data for k in required):
+        return {**empty, 'reason': 'incomplete-evidence'}
+    if data.get('verified') is not True or data.get('verdict') != 'auto-load-effective':
+        return {**empty, 'reason': 'not-verified'}
+    return {
+        'verified': True,
+        'reason': 'human-evidence',
+        'verifiedOn': data['verifiedOn'],
+        'dshVersion': data.get('dshVersion'),
+        'method': data['method'],
+        'observed': data['observed'],
+        'reportedBy': data['reportedBy'],
+    }
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description='审查 Skill 安装自检')
     parser.add_argument('--repo', default=os.path.dirname(os.path.dirname(
@@ -169,13 +203,27 @@ def main(argv=None) -> int:
     if args.run_tests:
         run_regressions(results, args.repo)
 
+    evidence = read_autoload_evidence(args.repo)
+    if evidence['verified']:
+        note = ('已据本人新窗口实测证据回显生效：%s（宿主版本：%s）。'
+                '证据由 install/autoload-evidence.json 提供，非本脚本自证。'
+                % (evidence['verifiedOn'], evidence['dshVersion']))
+    else:
+        note = ('本自检不判定宿主从新窗口自动加载；无有效实测证据'
+                '（install/autoload-evidence.json），输出 false。')
+
     report = {
         'ok': all(r['ok'] for r in results),
         'ts': utc_now(),
         'repoRoot': norm(args.repo),
         'skillDir': norm(args.skill_dir),
-        'dshAutoLoadVerified': False,
-        'dshAutoLoadNote': '本自检不验证宿主从新窗口自动加载；请在全新 DSH 窗口实测。',
+        'dshAutoLoadVerified': evidence['verified'],
+        'dshAutoLoadNote': note,
+        'dshAutoLoadEvidence': {
+            'reason': evidence['reason'],
+            'verifiedOn': evidence['verifiedOn'],
+            'dshVersion': evidence['dshVersion'],
+        },
         'checks': results,
     }
     payload = json.dumps(report, ensure_ascii=False, indent=2)

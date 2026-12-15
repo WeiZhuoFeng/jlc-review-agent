@@ -746,3 +746,21 @@ lceda-pro session close --session <id> --destroy
 **回归**：十二套全绿 `34/44/92/23/46/87/61/50/59/34/28/63`，py_compile 全过；端到端实证报告演示区块渲染、演示字段不影响 diffHash、历史 diff 无该字段时不渲染（向后兼容）。CI/selftest/README 计数同步（十一→十二套，state 32→44、report 89→92）。
 
 **仍未做（边界不变）**：DSH 自动加载实测（待本人）、真实供应链数据采集（待真实 C 号）、演示视频（不在 GitHub 展示，本人自行处理）、LLM 语义层（与零 LLM 核心冲突）、datasheet 核对（依赖外部数据管线）。
+
+---
+
+## DSH 自动加载实测回填：生效（2026-12-15）
+
+**背景**：12-14 用户要求"你写我在 dsh 新建窗口给他跑一遍"，先补了工作区 `DSH交接/11-…` 一键任务卡；DSH 在 Part A 完成安装 + 十二套自检（`ok:true`、`dshAutoLoadVerified:false`，如实未冒充）。用户本人在**全新 DSH 窗口**、不粘贴任何文件/START_PROMPT 的情况下直接输入一句话发起审查，回传新窗口截图 2 张。
+
+**实测结论：自动加载生效**。截图可证：新窗口无需粘贴即识别审查 Skill（"已加载 rules，用时 3 分 18 秒"）、按 `inspect→plan` 产出检查结论与改版方案、**停在 `await_confirm`** 并明确"没有写入工程，也没有代行批准"、审批链 3 条哈希校验 `ok:true`、产物落在副本工程而示例原样未改。**宿主 DSH/WorkBuddy 版本号截图未显示，记为"未记录"，不臆造**。
+
+**落地（诚信优先）**：
+- 新增 `install/autoload-evidence.json` 作为 `dshAutoLoadVerified` 的**唯一证据源**：含 verified/日期/verdict/observed/reportedBy；明确"本人实测、AI 仅据截图回填、未代测未自证、版本号未记录"。
+- `install/selftest.py` 改为**证据驱动**：`read_autoload_evidence()` 只在证据文件存在、`verified:true`、字段齐全、verdict 正确时回显 `true`；无证据/不可读/字段不全一律 `false`。自检脚本自身**绝不冒充已验证**——保住 `tests/cli_checks.py` 原有的诚信护栏。
+- `tests/cli_checks.py` 补 2 条（证据齐全回显 true / 字段不全回落 false），CLI 87→89；CI、README 三处计数与验收序列、selftest 说明同步。
+- README 安装节与"DSH 自动加载行为实测"小节回填结论、证据位置、复测方法；明确证据**不跨机器迁移**，换环境须重新实测。
+
+**回归**：十二套全绿 `34/44/92/23/46/89/61/50/59/34/28/63`；`py_compile` 全过；`selftest` 实跑 `ok:true / dshAutoLoadVerified:true`（reason=human-evidence，版本未记录），临时 repo 护栏测试仍为 false。
+
+**仍未做（边界不变）**：演示视频（不在 GitHub 展示，本人自行处理）、真实供应链数据采集（待真实 C 号）、LLM 语义层（与零 LLM 核心冲突）、datasheet 核对（依赖外部数据管线）、`sch_Document.save()` 是否必需的独立复验。
