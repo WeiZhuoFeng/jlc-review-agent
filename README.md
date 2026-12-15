@@ -67,6 +67,8 @@ bash install/install.sh
 
 脚本**只探测标准路径，不写死任何机器绝对路径**；自定义安装位置用环境变量 `LCEDA_PRO_DIR`、`NODE_EXE_DIR` 补充。脚本**不安装 lceda-pro 客户端**（GUI 授权无法脚本化，必须你先装好并登录）。
 
+**一条脚本从安装跑到方案待批准**（本机 Windows / Git Bash）：`bash run.sh` 串起「环境安装 → 装审查 Skill → 十二套自检 → `check`/`init`/`inspect`/`plan`」，最后停在 `await_confirm` 输出 diff 等你批准。参数：`--project <工程>` 指定板子、`--proposal <json>` 给人工变更清单、`--skip-install` 跳过安装段、`--help` 看用法；路径可用环境变量 `NODE_EXE`/`LCEDA_EXE`/`PYTHON_EXE`/`BRIDGE_JS`/`DESIGN_JSON` 覆盖。**硬门禁：脚本绝不自动批准、绝不执行 apply；approve/apply/verify 由你本人审阅 diff 后手动执行（脚本末尾打印命令模板）。** 客户端 DRC 不可判定时 `plan` 按诚信设计拒绝出方案，脚本如实报告、不伪装成功。已实测 `bash run.sh --skip-install` 全链退出 0。
+
 > 两个 `.ps1` 均为 **UTF-8 with BOM** 编码（含中文注释），需 **PowerShell 5.1+**；若另存为无 BOM，5.1 会按 ANSI(GBK) 解码导致语法错误。脚本写出的 `env.json` 反过来是**无 BOM UTF-8**（Python `json.load` 读 BOM 会崩），两者不矛盾。
 
 ### 第一层：依赖与官方 Skill
