@@ -54,6 +54,10 @@
 | DSH 或 WorkBuddy | 任一宿主 | 承载审查 Skill、跑对话 |
 | 操作系统 | Windows / macOS / Linux（下文以 Windows 为例） | — |
 
+### 全新电脑？先看手把手安装指南
+
+如果是一台**什么都没装过的新电脑**，请按 [`install/新电脑从零安装.md`](install/新电脑从零安装.md) 一步步来：它写清了**打开哪个网站、下载哪个安装包、怎么装、怎么验证**，覆盖 Git/Git Bash、Python、Node.js、嘉立创 EDA 专业版客户端（内置 `lceda-pro` CLI）到 clone 与一键跑通，并含新电脑必须清除旧机器"自动加载已验证"证据的提醒。下面各节是给已装好环境的人看的原理与命令速查。
+
 ### 快捷方式：两条安装脚本
 
 clone 后可先跑一键脚本，自动完成"探测路径 + 下载官方 Skill + doctor 自检 + 生成 `env.json`"：
