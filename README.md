@@ -58,6 +58,33 @@
 
 如果是一台**什么都没装过的新电脑**，请按 [`install/新电脑从零安装.md`](install/新电脑从零安装.md) 一步步来：它写清了**打开哪个网站、下载哪个安装包、怎么装、怎么验证**，覆盖 Git/Git Bash、Python、Node.js、嘉立创 EDA 专业版客户端（内置 `lceda-pro` CLI）到 clone 与一键跑通，并含新电脑必须清除旧机器"自动加载已验证"证据的提醒。下面各节是给已装好环境的人看的原理与命令速查。
 
+### 嫌手动麻烦？把下面这段发给 AI，让它自己配置
+
+clone、装 Git/Python/Node（用系统自带 `winget`）、下载官方 Skill、自检、跑到方案——这些都能交给 AI；**只有"安装嘉立创 EDA 专业版客户端 + 打开一个工程窗口"必须你本人做**（GUI 授权，AI 绕不过也不能虚报 `connected:true`）。在 DSH / WorkBuddy 新窗口整段粘贴：
+
+```text
+请从零配置审查 Skill 并跑通示例工程，仓库地址：
+https://github.com/WeiZhuoFeng/jlc-review-agent.git
+
+自动做这些，每步如实报告，失败就停、不要假装成功：
+1. clone 仓库，读 README.md 和 install/新电脑从零安装.md。
+2. 检查 git/python/node，缺的用 winget 自动装（Git.Git / Python.Python.3.12 / OpenJS.NodeJS.LTS），
+   装完重开终端验证版本。python --version 若弹商店或报 9009 是占位命令，卸载后重装官网包并勾 Add to PATH；
+   弹 UAC 就告诉我需要我本人点「是」。
+3. 查 lceda-pro doctor：若客户端没装，把 https://lceda.cn/page/download 发我、停下让我本人装专业版（非标准版）；
+   若 connected:false，让我打开一个工程窗口。只有 ok:true 且 connected:true 才继续。
+4. 跑 bash install/install.sh → install/install-skill.sh。
+5. 跑 python install/selftest.py --run-tests，要求 ok:true。
+6. 跑 bash run.sh，停在 await_confirm 出方案；DRC 报 indeterminate 要如实说明，不当成功。
+7. 把 install/autoload-evidence.json 改名为 .bak（旧机器的证据不算这台）。
+8. 汇总：哪些成功、哪些要我本人处理。
+
+红线：客户端 GUI 安装/登录/开窗口只能我本人做，不许虚报 connected:true；
+没有我本人在新窗口实测，不许写 dshAutoLoadVerified:true；绝不自动 approve/apply。
+```
+
+> 更详细的分工、你本人那一步的操作、配好后的验证命令，见工作区 `DSH交接/12-给AI的自动配置提示词-2026-12-16.md`。
+
 ### 快捷方式：两条安装脚本
 
 clone 后可先跑一键脚本，自动完成"探测路径 + 下载官方 Skill + doctor 自检 + 生成 `env.json`"：
