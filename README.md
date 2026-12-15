@@ -44,61 +44,55 @@
 
 本作品不是装进嘉立创的插件，而是跑在 DSH / WorkBuddy 里的**工作流 Skill** + 一组脚本。完整配置分三层：① 装依赖与官方 Skill → ② 接入本作品的审查 Skill → ③ 检查你自己的板。**三层缺一不可**——只做第 ① 层（clone + doctor）是配不好这个 Skill 的。
 
-前置条件：
+前置条件（新电脑缺哪装哪，AI 可用系统自带 `winget` 代装）：
 
 | 依赖 | 要求 | 用途 |
 |---|---|---|
-| 嘉立创 EDA 专业版桌面客户端 | **≥ 4.1.70**（CLI 门槛）；Source API ≥ 4.1.83；Not-Connect 标记 ≥ 4.1.116（建议装最新稳定版） | 唯一能读写 `.eprj3` 的通道，提供 `lceda-pro` CLI |
+| 嘉立创 EDA 专业版桌面客户端 | **≥ 4.1.70**（CLI 门槛）；Source API ≥ 4.1.83；Not-Connect 标记 ≥ 4.1.116（建议装最新稳定版） | 唯一能读写 `.eprj3` 的通道；`lceda-pro` CLI 内置其中、无需单独下载，**只有桌面版有，网页版不行** |
 | Node.js | ≥ 18 | 运行官方 `easyeda-eprj3` 脚本 |
 | Python | 3 标准库 | 运行本仓库脚本 |
-| DSH 或 WorkBuddy | 任一宿主 | 承载审查 Skill、跑对话 |
-| 操作系统 | Windows / macOS / Linux（下文以 Windows 为例） | — |
+| Git（含 Git Bash） | 任意版本 | clone 仓库、跑 `.sh` 脚本 |
+| DSH 或 WorkBuddy | 任一宿主 | 承载审查 Skill、跑对话；独立 CLI 不依赖它 |
 
-### 全新电脑？先看手把手安装指南
+下文命令以 Windows / Git Bash 为例，macOS / Linux 同样适用。
 
-如果是一台**什么都没装过的新电脑**，请按 [`install/新电脑从零安装.md`](install/新电脑从零安装.md) 一步步来：它写清了**打开哪个网站、下载哪个安装包、怎么装、怎么验证**，覆盖 Git/Git Bash、Python、Node.js、嘉立创 EDA 专业版客户端（内置 `lceda-pro` CLI）到 clone 与一键跑通，并含新电脑必须清除旧机器"自动加载已验证"证据的提醒。下面各节是给已装好环境的人看的原理与命令速查。
+### 新电脑从零开始？
 
-### 嫌手动麻烦？把下面这段发给 AI，让它自己配置
+两种方式，任选其一——**都是"AI 干绝大部分，你只做装客户端那一步"**：
 
-clone、装 Git/Python/Node（用系统自带 `winget`）、下载官方 Skill、自检、跑到方案——这些都能交给 AI；**只有"安装嘉立创 EDA 专业版客户端 + 打开一个工程窗口"必须你本人做**（GUI 授权，AI 绕不过也不能虚报 `connected:true`）。在 DSH / WorkBuddy 新窗口整段粘贴：
+- **方式一（省事，推荐）**：把下面这段发给 DSH / WorkBuddy，让它自己 clone、装 Git/Python/Node、下载官方 Skill、自检、跑到方案。**只有"装嘉立创 EDA 专业版客户端 + 打开一个工程窗口"必须你本人做**（GUI 授权，AI 绕不过也不能虚报 `connected:true`）：
 
-```text
-请从零配置审查 Skill 并跑通示例工程，仓库地址：
-https://github.com/WeiZhuoFeng/jlc-review-agent.git
+  ```text
+  请从零配置审查 Skill 并跑通示例工程，仓库地址：
+  https://github.com/WeiZhuoFeng/jlc-review-agent.git
 
-自动做这些，每步如实报告，失败就停、不要假装成功：
-1. clone 仓库，读 README.md 和 install/新电脑从零安装.md。
-2. 检查 git/python/node，缺的用 winget 自动装（Git.Git / Python.Python.3.12 / OpenJS.NodeJS.LTS），
-   装完重开终端验证版本。python --version 若弹商店或报 9009 是占位命令，卸载后重装官网包并勾 Add to PATH；
-   弹 UAC 就告诉我需要我本人点「是」。
-3. 查 lceda-pro doctor：若客户端没装，把 https://lceda.cn/page/download 发我、停下让我本人装专业版（非标准版）；
-   若 connected:false，让我打开一个工程窗口。只有 ok:true 且 connected:true 才继续。
-4. 跑 bash install/install.sh → install/install-skill.sh。
-5. 跑 python install/selftest.py --run-tests，要求 ok:true。
-6. 跑 bash run.sh，停在 await_confirm 出方案；DRC 报 indeterminate 要如实说明，不当成功。
-7. 把 install/autoload-evidence.json 改名为 .bak（旧机器的证据不算这台）。
-8. 汇总：哪些成功、哪些要我本人处理。
+  自动做这些，每步如实报告，失败就停、不要假装成功：
+  1. clone 仓库，读 README.md 和 install/新电脑从零安装.md。
+  2. 检查 git/python/node，缺的用 winget 自动装（Git.Git / Python.Python.3.12 / OpenJS.NodeJS.LTS），
+     装完重开终端验证版本。python --version 若弹商店或报 9009 是占位命令，卸载后重装官网包并勾 Add to PATH；
+     弹 UAC 就告诉我需要我本人点「是」。
+  3. 查 lceda-pro doctor：若客户端没装，把 https://lceda.cn/page/download 发我、停下让我本人装专业版（非标准版）；
+     若 connected:false，让我打开一个工程窗口。只有 ok:true 且 connected:true 才继续。
+  4. 跑 bash install/install.sh → install/install-skill.sh。
+  5. 跑 python install/selftest.py --run-tests，要求 ok:true。
+  6. 跑 bash run.sh，停在 await_confirm 出方案；DRC 报 indeterminate 要如实说明，不当成功。
+  7. 把 install/autoload-evidence.json 改名为 .bak（旧机器的证据不算这台）。
+  8. 汇总：哪些成功、哪些要我本人处理。
 
-红线：客户端 GUI 安装/登录/开窗口只能我本人做，不许虚报 connected:true；
-没有我本人在新窗口实测，不许写 dshAutoLoadVerified:true；绝不自动 approve/apply。
-```
+  红线：客户端 GUI 安装/登录/开窗口只能我本人做，不许虚报 connected:true；
+  没有我本人在新窗口实测，不许写 dshAutoLoadVerified:true；绝不自动 approve/apply。
+  ```
 
-> 更详细的分工、你本人那一步的操作、配好后的验证命令，见工作区 `DSH交接/12-给AI的自动配置提示词-2026-12-16.md`。
+- **方式二（自己照着点）**：按 [`install/新电脑从零安装.md`](install/新电脑从零安装.md) 一步步来——打开哪个网站、下载哪个包、怎么装、怎么验证，写得很全。
 
-### 快捷方式：两条安装脚本
+> 自动配置的详细分工、你本人那一步的操作、配好后验证命令，见工作区 `DSH交接/12-给AI的自动配置提示词-2026-12-16.md`。**换机器注意**：clone 下来的 `install/autoload-evidence.json` 是旧机器的实测证据，必须先改名 `.bak`，等本人在新窗口实测后再回填。
 
-clone 后可先跑一键脚本，自动完成"探测路径 + 下载官方 Skill + doctor 自检 + 生成 `env.json`"：
+### 环境已就绪：两条命令
 
-```bash
-# Windows（PowerShell）
-powershell -ExecutionPolicy Bypass -File install\install.ps1
-# macOS / Linux / Git Bash
-bash install/install.sh
-```
+- **只装环境**（探测路径 + 下载官方 Skill + doctor + `env.json`）：Windows PowerShell 用 `powershell -ExecutionPolicy Bypass -File install\install.ps1`，macOS / Linux / Git Bash 用 `bash install/install.sh`。脚本只探测标准路径、不写死机器绝对路径；自定义位置用环境变量 `LCEDA_PRO_DIR`、`NODE_EXE_DIR`。**不装客户端**（GUI 授权必须本人做）。
+- **一路跑到方案**（推荐）：`bash run.sh` 串起「装环境 → 装审查 Skill → 十二套自检 → `check`/`init`/`inspect`/`plan`」，停在 `await_confirm` 出 diff 等你批准。参数 `--project <工程>` / `--proposal <json>` / `--skip-install` / `--help`；路径可用 `NODE_EXE`/`LCEDA_EXE`/`PYTHON_EXE`/`BRIDGE_JS`/`DESIGN_JSON` 覆盖。**硬门禁：绝不自动批准、绝不执行 apply；DRC 不可判定时 `plan` 按诚信设计拒绝出方案、如实报告。** 已实测 `--skip-install` 全链退出 0。
 
-脚本**只探测标准路径，不写死任何机器绝对路径**；自定义安装位置用环境变量 `LCEDA_PRO_DIR`、`NODE_EXE_DIR` 补充。脚本**不安装 lceda-pro 客户端**（GUI 授权无法脚本化，必须你先装好并登录）。
-
-**一条脚本从安装跑到方案待批准**（本机 Windows / Git Bash）：`bash run.sh` 串起「环境安装 → 装审查 Skill → 十二套自检 → `check`/`init`/`inspect`/`plan`」，最后停在 `await_confirm` 输出 diff 等你批准。参数：`--project <工程>` 指定板子、`--proposal <json>` 给人工变更清单、`--skip-install` 跳过安装段、`--help` 看用法；路径可用环境变量 `NODE_EXE`/`LCEDA_EXE`/`PYTHON_EXE`/`BRIDGE_JS`/`DESIGN_JSON` 覆盖。**硬门禁：脚本绝不自动批准、绝不执行 apply；approve/apply/verify 由你本人审阅 diff 后手动执行（脚本末尾打印命令模板）。** 客户端 DRC 不可判定时 `plan` 按诚信设计拒绝出方案，脚本如实报告、不伪装成功。已实测 `bash run.sh --skip-install` 全链退出 0。
+下面三层是**手工配置**细节（脚本跑过后可跳过）；approve/apply/verify 由你本人审阅 diff 后手动执行。
 
 > 两个 `.ps1` 均为 **UTF-8 with BOM** 编码（含中文注释），需 **PowerShell 5.1+**；若另存为无 BOM，5.1 会按 ANSI(GBK) 解码导致语法错误。脚本写出的 `env.json` 反过来是**无 BOM UTF-8**（Python `json.load` 读 BOM 会崩），两者不矛盾。
 
@@ -148,14 +142,11 @@ lceda-pro open --path <你的工程>.eprj3
 lceda-pro doctor
 ```
 
-在 DSH / WorkBuddy 对话里说：
+然后在 DSH / WorkBuddy 对话里说：
 
 > 用审查 Skill 检查 `<你的工程>.eprj3`，给出问题清单和改版方案
 
-- **换成你自己的板**：把上面的路径替换成你的 `.eprj3` 工程；没有本地工程可用嘉立创 EDA 专业版打开后另存为本地，或用官方 `easyeda-eprj3` skill 由 `design.json` 构造
-- Agent 按 `inspect → plan → await_confirm → apply → verify` 走：先只读检查给出问题清单和方案 diff，**不会动你的工程**
-- 到 `await_confirm` 会停下，**必须你本人回"批准"**它才会真实改工程并复验；回"驳回"则带理由重出方案
-- 改完自动复验：网表比对 + 客户端 DRC，结果（含改前改后对照）落盘到 `tests/evidence/` 供你核对
+没有本地工程可用嘉立创 EDA 专业版打开后另存为本地，或用官方 `easyeda-eprj3` skill 由 `design.json` 构造。Agent 按 `inspect → plan → await_confirm → apply → verify` 走、在确认处停下等你批准的完整流程，见下面[路径 A：对话式](#路径-a对话式主用法)。
 
 ### 常见坑
 
@@ -167,18 +158,7 @@ lceda-pro doctor
 
 ## 别人如何快速复现
 
-本作品不是一个装进嘉立创的插件，而是一份跑在 DSH / WorkBuddy 里的**工作流 Skill** + 一组脚本。别人拿到后按下面两条路径之一使用。
-
-### 前置（一次性）
-
-| 依赖 | 要求 | 用途 |
-|---|---|---|
-| 嘉立创 EDA 专业版 | ≥ 4.1.70（Source API ≥ 4.1.83，NC 标记 ≥ 4.1.116） | 提供 `lceda-pro` CLI，唯一能读写 `.eprj3` 的通道 |
-| DSH 或 WorkBuddy | 任一宿主 | 承载 Skill、跑对话 |
-| Node.js / Python | Node ≥ 18，Python 3 标准库 | 跑官方 bridge 与本仓库脚本 |
-| 官方 Skill | `easyeda-cli` + `easyeda-eprj3`（见[依赖](#依赖的官方-skill-与许可)） | CLI 驱动与 `.eprj3` 构造/检查 |
-
-配置步骤见上面[安装步骤](#安装步骤别人照着做即可)三层。配好后就可以检查你自己的板——仓库随附的示例工程只是给你试手和评审复现用的，不是必选项。
+前置条件与安装见上面[安装步骤](#安装步骤别人照着做即可)（不再重复）。装好后按下面两条路径之一检查你自己的板——仓库随附的示例工程只是试手和评审复现用，不是必选项。
 
 ### 路径 A：对话式（主用法）
 
@@ -186,8 +166,9 @@ lceda-pro doctor
 1. 按「安装步骤」配好三层（含加载 skills/review/SKILL.md）
 2. 用客户端打开你的工程：lceda-pro open --path <你的工程>.eprj3
 3. 在对话里说："用审查 Skill 检查 <你的工程>.eprj3，给出问题清单和改版方案"
-4. 看 Agent 按 inspect → plan → await_confirm → apply → verify 走；到 await_confirm 会停下等你批准
-5. 你回"批准"或"驳回"，它才继续（驳回会带着理由回 plan 重出方案）
+4. Agent 按 inspect → plan → await_confirm → apply → verify 走：先只读检查给出问题清单和方案 diff，不会动你的工程
+5. 到 await_confirm 停下，必须你本人回"批准"才真实改工程并复验；回"驳回"则带理由重出方案
+6. 改完自动复验：网表比对 + 客户端 DRC，前后对照落盘到 tests/evidence/ 供你核对
 ```
 
 ### 路径 B：独立 CLI（不依赖宿主自动加载，推荐给评审/CI）
