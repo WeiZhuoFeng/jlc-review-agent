@@ -2,7 +2,7 @@
 # run.sh —— 从安装开始，一路跑到「方案待批准」的一键脚本（本机 Windows / Git Bash）
 #
 # 覆盖范围（诚信红线：绝不自动 apply、绝不自动批准）：
-#   1. 安装环境：探测 node / lceda-pro / python → 下载嘉立创官方 Skill → doctor → env.json
+#   1. 安装环境（--strict）：探测 node / lceda-pro / python → 下载嘉立创官方 Skill → doctor → env.json；门禁不过直接退出
 #   2. 安装审查 Skill：复制 SKILL.md / reference / 仓库指针 / START_PROMPT
 #   3. 安装自检：selftest --run-tests，要求 ok:true
 #   4. 只读审查到方案：check → init → inspect → plan，停在 await_confirm
@@ -86,7 +86,7 @@ if [ "$SKIP_INSTALL" -eq 1 ]; then
   step "1/4 安装环境（跳过：--skip-install）"
 else
   step "1/4 安装环境（官方 Skill + doctor + env.json）"
-  bash "$REPO/install/install.sh" || die "install.sh 失败；先看上面报错（常见：node/lceda-pro 未安装或未登录）"
+  bash "$REPO/install/install.sh" --strict || die "install.sh --strict 失败；先看上面报错（常见：node/lceda-pro 未安装或未登录）"
   oknote "环境安装脚本执行完毕"
 fi
 

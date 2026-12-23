@@ -12,7 +12,7 @@
 
 核心取向是**人在回路**：Agent 不替工程师拍板，只负责把「哪里有问题、建议怎么改、改完验证了什么」讲清楚，把决定权留在人手上。
 
-> 当前状态：**核心闭环已打通（2026-12-09）**。审查 Skill 契约、规则表、8 个脚本、3 个测试案例均已实现；审批门禁（哈希链、无后门、白名单）可验证；`apply` 已接入真实 EDA 会话，`sch.setNoConnect` + `pcb.importChanges` 实测让客户端 DRC 归零（`passed:true`）；`sch.replacePart` 受限 MVP 已实装并本机实测落盘。白名单 9 个 op 中现有 7 个可自动写入（含 2026-12-14 解锁的三个 PCB op）；`sch.addDecap` 只出建议、`sch.fixNetLabel` 仍为占位，属已知限制，详见 [审查 Skill](#审查-skill) 与 [状态](#状态与路线图)。
+> 当前状态（截至 2026-12-23）：**核心闭环已打通（2026-12-09）**。审查 Skill 契约、规则表、`scripts/` 下 15 个模块、4 个实测案例与十三套 706 项本地回归均已实现；审批门禁（哈希链、无后门、白名单）可验证；`apply` 已接入真实 EDA 会话，`sch.setNoConnect` + `pcb.importChanges` 实测让客户端 DRC 归零（`passed:true`）；`sch.replacePart` 受限 MVP 已实装并本机实测落盘。白名单 9 个 op 中现有 7 个可自动写入（含 2026-12-14 解锁的三个 PCB op）；`sch.addDecap` 只出建议、`sch.fixNetLabel` 仍为占位，属已知限制，详见 [审查 Skill](#审查-skill) 与 [状态](#状态与路线图)。
 
 ## 目标验收表
 
@@ -76,7 +76,7 @@
   4. 跑 bash install/install.sh --strict → install/install-skill.sh（--strict 会在缺依赖/下载失败/doctor 未三项全绿时非 0 退出，避免自动化误判装好）。
   5. 跑 python install/selftest.py --run-tests，要求 ok:true。
   6. 跑 bash run.sh，停在 await_confirm 出方案；DRC 报 indeterminate 要如实说明，不当成功。
-  7. 不要手动改 install/autoload-evidence.json：selftest 已按 machine 指纹校验，旧机器证据在本机自动回落 false；等本人在新窗口实测后再回填。
+  7. 不要手动改 install/autoload-evidence.json：selftest 已按 machine（hostname）校验，仅防跨机误报、不防冒充，旧机器证据在本机自动回落 false；等本人在新窗口实测后再回填。
   8. 汇总：哪些成功、哪些要我本人处理。
 
   红线：客户端 GUI 安装/登录/开窗口只能我本人做，不许虚报 connected:true；
@@ -128,7 +128,7 @@ lceda-pro mode query    # 记录运行模式（ONLINE / HALF_OFFLINE / OFFLINE�
 - 在 DSH / WorkBuddy 里把 `skills/review/SKILL.md`（连同 `skills/review/reference/api-names.md`）作为 Skill 加载，或直接在会话里喂给它并说"按这个 SKILL.md 执行"
 - WorkBuddy 侧可跑 `install/install-skill.ps1`（或 `.sh`），把 Skill 复制到用户级技能目录 `~/.workbuddy/skills/reviews/` 尝试自动加载；脚本同时生成 `install/START_PROMPT.txt`，DSH 新窗口可直接粘贴
 - **安装自检（正式步骤）**：`python install/selftest.py --run-tests`，输出 `ok:true` 才算装好；它检查 Skill 本体、仓库指针、规则/schema/测试/CLI 和十三套回归。字段 `dshAutoLoadVerified` 由实测证据文件 `install/autoload-evidence.json` 驱动——**无证据、字段不全或 `machine` 与当前主机不匹配一律 `false`，自检脚本绝不冒充已验证**。可用 `--skill-dir` 指定非默认目录，`--out` 落盘 JSON 证据
-- **DSH 自动加载：已于 2026-12-15 由本人新窗口实测确认生效**（新窗口无需粘贴即识别 Skill、按 `inspect→plan→await_confirm` 走并停在确认处、不自行写工程；审批链 3 条哈希校验通过）。证据见 `install/autoload-evidence.json`，宿主版本号截图未显示故记为"未记录"，不臆造。步骤与判定标准见工作区 `DSH交接/10-…`、`11-…`。证据绑定 `machine` 指纹、不跨机器迁移（由 selftest 程序强制校验），换环境/换机器需各自实测
+- **DSH 自动加载：已于 2026-12-15 由本人新窗口实测确认生效**（新窗口无需粘贴即识别 Skill、按 `inspect→plan→await_confirm` 走并停在确认处、不自行写工程；审批链 3 条哈希校验通过）。证据见 `install/autoload-evidence.json`，宿主版本号截图未显示故记为"未记录"，不臆造。步骤与判定标准见工作区 `DSH交接/10-…`、`11-…`。证据绑定 `machine`（hostname，仅防跨机误报、不防冒充）、不跨机器迁移（由 selftest 程序强制校验），换环境/换机器需各自实测
 - 加载后 Agent 才具备 `inspect → plan → await_confirm → apply → verify` 的全流程能力
 
 ### 第三层：检查你自己的板
@@ -260,6 +260,7 @@ python install/selftest.py --run-tests                            # 安装自检
 - **`apply` 已接入真实 EDA**（2026-12-09）：`sch.setNoConnect` 与 `pcb.importChanges` 均已实装，全链实测 `verify` 拿到 `passed:true`；`sch.replacePart` 受限 MVP 已实测落盘（需提案提供 libraryUuid+name；R1→10K 实测 SCH 352,931→394,398 B）。`sch.fixNetLabel` 仍为占位，走到会抛未实现 → 回滚 → 记 `aborted`；`sch.addDecap` 只出建议，这是**已知限制而非 bug**。
 - **成功判据是磁盘，不是返回值**：`importChanges` / `save()` 返回 `true` 都不代表已写盘，op 成功一律看 `pcb/*.epcb2` 的 sha/size 是否真的变了。
 - **环境前置失败不消耗批准**：`apply` 在零写入且客户端缺失、`verify` 在客户端/bridge 未就绪时，返回 `3` 并如实落盘 `preflightFailed` / `approvalPreserved`，审批链仍停在 `apply`、不写 `aborted`；环境就绪后可直接重跑，不必重走 `plan/approve`。真实写入失败或拿到客户端结果却不可判定仍按原逻辑 `aborted` 终态
+- **审批链的语义边界（不虚报）**：7 状态机固定为 `inspect→plan→await_confirm→apply→verify`，`apply` 既是批准落点也是执行阶段；`verify` 只校验链末为 `apply` 且客户端 DRC 给出判定。若人工批准后绕过 `apply` 直接 `verify` 且 DRC 恰好通过，链仍可走到 `verify` 收尾——**链本身不能证明中间真的执行过写入**。真实落盘证据以 `apply --summary` 产出的 `apply-summary.json`（记录各 op 的磁盘 sha/size 复核数字）与工程文件为准；不新增 `executed` 状态或强门禁，以免破坏 7 状态承诺与历史日志兼容性。
 
 ## 能力矩阵：哪些能改、哪些只能报、哪些直接拒
 
@@ -499,7 +500,7 @@ python -c "import json,sys; d=json.load(open(sys.argv[1],encoding='utf-8')); pri
 3. 观察：新窗口无需粘贴即识别审查 Skill（"已加载 rules，用时 3 分 18 秒"），按 `inspect→plan` 产出检查结论与改版方案，**停在 `await_confirm`**，明确写明"没有写入工程，也没有代行批准"；审批链 3 条、哈希校验 `ok:true`，产物生成于副本工程、示例原样未改 → **自动加载生效**。
 4. 结论已回填本 README、`install/autoload-evidence.json`（证据源）与工作区 DEVLOG。**宿主 DSH/WorkBuddy 版本号在截图中未显示，记为"未记录"，不臆造具体版本**。
 
-**复测方法**（换机器/换环境需重新实测，证据绑定 `machine` 指纹不跨环境迁移）：按上面 1–3 在新窗口再跑一次；把结论写入 `install/autoload-evidence.json`（`verified:true` + `machine`（当前 hostname）+ 日期 + observed），`selftest.py` 才会回显 `dshAutoLoadVerified:true`；无证据、字段不全或机器不匹配一律 `false`（`reason=machine-mismatch`）。完整步骤见工作区 `DSH交接/10-…`、`11-…`。
+**复测方法**（换机器/换环境需重新实测，证据绑定 `machine`（hostname）不跨环境迁移）：按上面 1–3 在新窗口再跑一次；把结论写入 `install/autoload-evidence.json`（`verified:true` + `machine`（当前 hostname）+ 日期 + observed），`selftest.py` 才会回显 `dshAutoLoadVerified:true`；无证据、字段不全或机器不匹配一律 `false`（`reason=machine-mismatch`）。完整步骤见工作区 `DSH交接/10-…`、`11-…`。
 
 > 无论实测结果如何，独立 CLI 都是不依赖该机制的兜底入口。
 
