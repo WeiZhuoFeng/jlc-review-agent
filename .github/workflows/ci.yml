@@ -34,7 +34,14 @@ jobs:
         run: python tests/schema_checks.py .review/decision-log.schema.json
 
       - name: state（状态机 + 哈希链 + 环境上下文 + 时间戳 + 根因回溯 + 环境变更提示，44 项）
-        run: python tests/state_checks.py
+        run: |
+          python tests/state_checks.py 2>&1 | tee .state-check.log
+          rc=${PIPESTATUS[0]}
+          if [ "$rc" -ne 0 ]; then
+            msg=$(tail -n 8 .state-check.log | tr -d '\r' | tr '\n' ' ' | sed 's/%/%25/g')
+            echo "::error::${msg:0:1000}"
+            exit "$rc"
+          fi
 
       - name: apply（白名单 + replacePart + decap，23 项）
         run: python tests/apply_checks.py
