@@ -595,5 +595,12 @@ def main(argv=None) -> int:
     return args.func(args)
 
 
+# 英文 Windows 的 cp1252 管道无法编码 ensure_ascii=False 的中文 JSON；
+# 强制 UTF-8 输出，避免 CLI/CI 子进程重定向时 UnicodeEncodeError。
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, 'reconfigure'):
+        _stream.reconfigure(encoding='utf-8', errors='replace')
+
+
 if __name__ == '__main__':
     sys.exit(main())

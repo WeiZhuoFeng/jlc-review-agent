@@ -228,7 +228,7 @@ lceda-pro open --path <你的工程>.eprj3
 lceda-pro doctor        # 期望 ok:true / connected:true / versionMatch:true
 # 具体检查命令见「审查 Skill → 运行」，按你的工程路径替换参数
 python tests/schema_checks.py .review/decision-log.schema.json   # 34 项断言
-python tests/state_checks.py                                     # 44 项状态/门禁/环境上下文/时间戳/根因回溯/环境变更提示用例
+python tests/state_checks.py                                     # 45 项状态/门禁/环境上下文/时间戳/根因回溯/环境变更提示用例
 python tests/report_checks.py                                    # 100 项报告回归断言（含前后证据对照卡片 + 根因/环境变更展示 + 供应链演示区块）
 python tests/apply_checks.py                                     # 23 项 apply 回归
 python tests/silk_checks.py                                      # 46 项 DFM-SLK 回归（无需客户端）
@@ -650,7 +650,7 @@ scripts/
 tests/
 ├── case1.md ~ case4.md       # 四个可运行案例（case4 为 replacePart 实测）
 ├── schema_checks.py          # 审批链 schema 结构断言（34 项）
-├── state_checks.py           # 状态机/门禁/环境上下文/时间戳/根因回溯/环境变更提示 44 个正反用例
+├── state_checks.py           # 状态机/门禁/环境上下文/时间戳/根因回溯/环境变更提示 45 个正反用例
 ├── report_checks.py          # 报告诚信/健壮性/严重级别分组回归（100 项，含丝印/DFM 渲染 + 前后证据对照卡片 + 根因/环境变更展示 + 供应链演示区块；执行能力分区断言在 plan_checks）
 ├── apply_checks.py           # apply 白名单/replacePart 回归（23 项）
 ├── silk_checks.py            # DFM-SLK + DFM 几何测量回归（46 项，纯本地无客户端）
@@ -730,7 +730,7 @@ python scripts/verify.py --log tests/evidence/decision-log.json \
 
 ```bash
 python tests/schema_checks.py .review/decision-log.schema.json   # 约束 schema 结构（34 项断言）
-python tests/state_checks.py                                     # 状态机/门禁/环境上下文/时间戳/根因回溯/环境变更提示（44 项）
+python tests/state_checks.py                                     # 状态机/门禁/环境上下文/时间戳/根因回溯/环境变更提示（45 项）
 python tests/report_checks.py                                    # 报告诚信/健壮性/严重级别分组回归（100 项，含前后证据对照卡片 + 根因/环境变更 + 供应链演示区块）
 python tests/apply_checks.py                                     # apply 白名单/replacePart 回归（23 项）
 python tests/silk_checks.py                                      # DFM-SLK + DFM 几何测量回归（46 项，无需客户端）

@@ -264,6 +264,16 @@ def main():
         assert 'approvalCount' in env_out and 'envChangeCount' in env_out, \
             'env 子命令应输出 approvalCount/envChangeCount'
         PASS += 2
+        # 英文 Windows + 管道重定向默认 cp1252：ensure_ascii=False 的中文 JSON 会
+        # 抛 UnicodeEncodeError（GitHub Actions Windows 实测）。入口必须强制 UTF-8。
+        cp1252_env = os.environ.copy()
+        cp1252_env['PYTHONIOENCODING'] = 'cp1252'
+        r_cp = subprocess.run([PY, STATE, 'env', '--log', log], capture_output=True,
+                              text=True, encoding='utf-8', errors='replace', env=cp1252_env)
+        assert r_cp.returncode == 0, 'cp1252 管道下 state.py env 必须成功：%s' % r_cp.stderr
+        assert json.loads(r_cp.stdout)['approvalCount'] == env_out['approvalCount'], \
+            'cp1252 管道下应输出与正常环境一致的合法 UTF-8 JSON'
+        PASS += 1
 
         print('STATE CHECKS PASSED (%d cases)' % PASS)
     finally:
