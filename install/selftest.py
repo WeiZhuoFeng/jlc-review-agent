@@ -16,8 +16,9 @@
 输出：stdout 是 JSON（含 ok / checks / ts）；--out 同时落盘同一份 JSON。
 退出码：0 全部通过；1 有失败项。DSH 是否自动加载 *不由本脚本判定*——
 那需要用户本人在全新 DSH 窗口实测。本脚本只在仓库存在合法实测证据文件
-（install/autoload-evidence.json 且 verified=true）时，才如实回显
-dshAutoLoadVerified:true；无证据或证据不全一律 false，绝不冒充已验证。
+（install/autoload-evidence.json 且 verified=true、machine 与当前主机一致）时，
+才如实回显 dshAutoLoadVerified:true；证据跨机器不迁移，无证据、机器不匹配或
+字段不全一律 false，绝不冒充已验证。
 """
 from __future__ import annotations
 
@@ -25,6 +26,7 @@ import argparse
 import hashlib
 import json
 import os
+import socket
 import subprocess
 import sys
 from datetime import datetime, timezone
@@ -154,14 +156,15 @@ def run_regressions(results, repo: str):
             add_result(results, 'regression-' + name, False, '运行失败：%s' % exc)
 
 
-def read_autoload_evidence(repo: str) -> dict:
+def read_autoload_evidence(repo: str, hostname: str | None = None) -> dict:
     """读取人工实测证据，决定 dshAutoLoadVerified。
 
-    只有证据文件存在、verified 为 true、且具备判定所需的最小字段时，
-    才回显已验证；其余情况一律 false —— 自检脚本自身绝不冒充已验证。
+    只有证据文件存在、verified 为 true、machine 与当前主机一致、且具备判定
+    所需的最小字段时，才回显已验证；其余情况一律 false —— 自检脚本自身绝不
+    冒充已验证，旧机器的证据也不跨机器迁移。
     """
     empty = {'verified': False, 'reason': 'no-evidence',
-             'verifiedOn': None, 'dshVersion': None}
+             'verifiedOn': None, 'dshVersion': None, 'machine': None}
     path = os.path.join(repo, 'install', 'autoload-evidence.json')
     if not os.path.isfile(path):
         return empty
@@ -170,15 +173,21 @@ def read_autoload_evidence(repo: str) -> dict:
             data = json.load(f)
     except (OSError, ValueError):
         return {**empty, 'reason': 'unreadable-evidence'}
-    required = ('verified', 'verifiedOn', 'verdict', 'method', 'observed', 'reportedBy')
+    required = ('verified', 'machine', 'verifiedOn', 'verdict',
+                'method', 'observed', 'reportedBy')
     if not all(k in data for k in required):
         return {**empty, 'reason': 'incomplete-evidence'}
     if data.get('verified') is not True or data.get('verdict') != 'auto-load-effective':
         return {**empty, 'reason': 'not-verified'}
+    current = (hostname or socket.gethostname()).strip().lower()
+    recorded = str(data.get('machine') or '').strip().lower()
+    if not recorded or recorded != current:
+        return {**empty, 'reason': 'machine-mismatch', 'machine': recorded}
     return {
         'verified': True,
         'reason': 'human-evidence',
         'verifiedOn': data['verifiedOn'],
+        'machine': recorded,
         'dshVersion': data.get('dshVersion'),
         'method': data['method'],
         'observed': data['observed'],
@@ -205,9 +214,12 @@ def main(argv=None) -> int:
 
     evidence = read_autoload_evidence(args.repo)
     if evidence['verified']:
-        note = ('已据本人新窗口实测证据回显生效：%s（宿主版本：%s）。'
+        note = ('已据本人新窗口实测证据回显生效：%s（机器：%s，宿主版本：%s）。'
                 '证据由 install/autoload-evidence.json 提供，非本脚本自证。'
-                % (evidence['verifiedOn'], evidence['dshVersion']))
+                % (evidence['verifiedOn'], evidence['machine'], evidence['dshVersion']))
+    elif evidence['reason'] == 'machine-mismatch':
+        note = ('本自检不判定宿主从新窗口自动加载；证据文件的 machine 与当前主机不匹配'
+                '（证据不跨机器迁移），输出 false，需在本机本人新窗口实测后回填。')
     else:
         note = ('本自检不判定宿主从新窗口自动加载；无有效实测证据'
                 '（install/autoload-evidence.json），输出 false。')
@@ -222,6 +234,7 @@ def main(argv=None) -> int:
         'dshAutoLoadEvidence': {
             'reason': evidence['reason'],
             'verifiedOn': evidence['verifiedOn'],
+            'machine': evidence['machine'],
             'dshVersion': evidence['dshVersion'],
         },
         'checks': results,

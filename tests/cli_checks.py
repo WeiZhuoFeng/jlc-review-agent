@@ -14,6 +14,7 @@
 import importlib.util
 import json
 import os
+import socket
 import subprocess
 import sys
 import tempfile
@@ -267,11 +268,12 @@ def test_install_selftest():
         check(data['ok'] and all(c['ok'] for c in data['checks']), '安装齐全时 ok 应为 true')
         check(data['dshAutoLoadVerified'] is False, '自检不得冒充已验证 DSH 自动加载')
 
-        # 证据驱动：无证据 false；证据不全 false；证据齐全 verified=true 才回显 true
+        # 证据驱动：无证据 false；证据不全/机器不匹配 false；本机证据齐全才回显 true
         ev_dir = os.path.join(repo, 'install')
         ev_path = os.path.join(ev_dir, 'autoload-evidence.json')
         good = {
-            'verified': True, 'verifiedOn': '2026-12-15',
+            'verified': True, 'machine': socket.gethostname(),
+            'verifiedOn': '2026-12-15',
             'verdict': 'auto-load-effective', 'method': '本人新窗口实测',
             'observed': ['新窗口识别 Skill 并停在 await_confirm'],
             'reportedBy': '本人',
@@ -282,7 +284,28 @@ def test_install_selftest():
         with contextlib.redirect_stdout(buf):
             st.main(args)
         check(json.loads(buf.getvalue())['dshAutoLoadVerified'] is True,
-              '证据齐全且 verified=true 时应回显已验证')
+              '本机证据齐全且 verified=true 时应回显已验证')
+
+        # 证据不跨机器迁移：旧机器 hostname 必须回落 false
+        with open(ev_path, 'w', encoding='utf-8') as f:
+            json.dump({**good, 'machine': 'some-other-machine-0001'}, f)
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            st.main(args)
+        other = json.loads(buf.getvalue())
+        check(other['dshAutoLoadVerified'] is False and
+              other['dshAutoLoadEvidence']['reason'] == 'machine-mismatch',
+              '证据 machine 与当前主机不匹配时必须回落 false')
+
+        # 缺 machine 字段（旧版证据）→ false，不得放行
+        with open(ev_path, 'w', encoding='utf-8') as f:
+            json.dump({k: v for k, v in good.items() if k != 'machine'}, f)
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            st.main(args)
+        check(json.loads(buf.getvalue())['dshAutoLoadVerified'] is False,
+              '证据缺 machine 字段时必须回落 false，不得冒充')
+
         with open(ev_path, 'w', encoding='utf-8') as f:
             json.dump({'verified': True}, f)  # 字段不全
         buf = io.StringIO()

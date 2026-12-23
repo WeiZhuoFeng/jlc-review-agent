@@ -1,5 +1,6 @@
 {
   "verified": true,
+  "machine": "wei",
   "verifiedOn": "2026-12-15",
   "dshVersion": "未记录（实测截图未显示宿主版本号，仅显示模型 DeepSeek-V4.1-Flash High；不臆造版本）",
   "verdict": "auto-load-effective",
@@ -16,5 +17,5 @@
     "工作区交接记录：DEVLOG.md 与 DSH交接/README.md 2026-12-15 条"
   ],
   "reportedBy": "本人（用户）新窗口实测并回传截图；AI 仅据截图回填，未代测、未自证",
-  "note": "本文件是 install/selftest.py 输出 dshAutoLoadVerified 的唯一证据来源。无此文件或 verified!=true 时自检一律输出 false。证据来自本人实测截图，宿主版本号未记录，不臆造。"
+  "note": "本文件是 install/selftest.py 输出 dshAutoLoadVerified 的唯一证据来源。machine 为实测机器的 hostname，自检比对当前主机，不匹配一律输出 false（证据不跨机器迁移）。无此文件、字段不全或 verified!=true 时自检一律输出 false。证据来自本人实测截图，宿主版本号未记录，不臆造。"
 }

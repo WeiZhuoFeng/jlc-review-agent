@@ -127,13 +127,10 @@ fi
 [ -d "$PROJECT" ] || die "工程目录不存在：$PROJECT"
 oknote "工程 = $PROJECT"
 
-# bridge：优先仓库内 tools/，再探测 jlc-practice/tools/（本机现状），再环境变量
-if [ -z "$BRIDGE_JS" ]; then
-  for cand in \
-    "$REPO/tools/easyeda-eprj3/scripts/eda.js" \
-    "$(dirname "$REPO")/jlc-practice/tools/easyeda-eprj3/scripts/eda.js"; do
-    if [ -f "$cand" ]; then BRIDGE_JS="$cand"; break; fi
-  done
+# bridge：只认仓库内 tools/（由 install.sh 下载）或环境变量 BRIDGE_JS；
+# 不回退到同级目录，避免执行意料之外的外部代码。
+if [ -z "$BRIDGE_JS" ] && [ -f "$REPO/tools/easyeda-eprj3/scripts/eda.js" ]; then
+  BRIDGE_JS="$REPO/tools/easyeda-eprj3/scripts/eda.js"
 fi
 if [ -n "$BRIDGE_JS" ]; then oknote "bridge = $BRIDGE_JS"; else warn "未找到 eda.js；客户端 DRC 会记 indeterminate（不默认通过）"; fi
 
@@ -160,26 +157,28 @@ echo "  · 初始化审批链（inspect）"
   --log "$LOG_FILE" --state inspect --from null \
   --actor "agent:run-sh" --target-kind project --target-ref "$PROJECT_NAME" || die "state append inspect 失败"
 
-# 4c) 生成方案（plan）。无 proposal 且无可修 finding 时 plan 会非 0 退出——如实说明，不伪装成功。
+# 4c) 生成方案（plan）。无 proposal 且无可修 finding、或 DRC indeterminate 时 plan 会非 0 退出：
+#     必须非 0 结束，不能打印不存在的 diff 路径与 approve 模板（诚信红线）。
 echo "  · 生成方案（plan → await_confirm）"
 plan_args=(--inspect "$EVIDENCE_DIR/inspect.json" --out "$EVIDENCE_DIR" --log "$LOG_FILE" --actor "agent:run-sh")
 [ -n "$PROPOSAL" ] && [ -f "$PROPOSAL" ] && plan_args+=(--proposal "$PROPOSAL")
 if "$py_win" "$REPO/scripts/plan.py" "${plan_args[@]}"; then
   oknote "方案已生成，停在 await_confirm（工程零改动）"
 else
-  warn "plan 未生成方案：inspect 无可修项且未提供 --proposal；未进入 await_confirm"
-  echo "       如需指定变更，准备 proposal.json 后重跑：bash run.sh --skip-install --proposal <file>" >&2
+  echo "错误：plan 未生成方案，未进入 await_confirm，不打印 approve/apply 模板。" >&2
+  echo "      常见原因：客户端未打开该工程（DRC indeterminate）、无可修项且未提供 --proposal。" >&2
+  echo "      处理：在客户端打开该工程后重跑，或准备 proposal.json 后加 --proposal <file>。" >&2
+  exit 1
 fi
 
-# ---------- 收尾：链校验 + 人工门禁提示 ----------
+# ---------- 收尾：链校验（失败即停） + 人工门禁提示 ----------
+echo "  审批链校验："
+"$py_win" "$REPO/scripts/state.py" check --log "$LOG_FILE" 2>&1 | sed 's/^/    /' || die "审批链校验失败，停止，不打印 approve/apply 模板"
 step "完成：以下由你本人决定，脚本到此为止"
 echo "  证据目录 : $EVIDENCE_DIR"
 echo "  审批日志 : $LOG_FILE"
 echo "  方案文件 : $EVIDENCE_DIR/diff.json"
 echo "  报告     : $EVIDENCE_DIR/report.html（若有）"
-echo
-echo "  审批链校验："
-"$py_win" "$REPO/scripts/state.py" check --log "$LOG_FILE" 2>&1 | sed 's/^/    /' || warn "链校验未通过，请检查上面的输出"
 echo
 echo "  ┌─────────────────────────────────────────────────────────────┐"
 echo "  │ 硬门禁：本脚本绝不自动批准、绝不执行 apply。                 │"

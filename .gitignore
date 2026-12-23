@@ -37,3 +37,7 @@ desktop.ini
 # ---- Python 字节码 ----
 __pycache__/
 *.pyc
+
+# ---- 安装生成物（本机路径配置 + 下载的官方 Skill，均不入库）----
+/env.json
+/tools/

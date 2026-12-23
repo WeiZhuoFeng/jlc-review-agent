@@ -1,13 +1,25 @@
 #!/usr/bin/env bash
 # 一键安装（macOS / Linux / Git Bash）
-# 用法：bash install/install.sh
-# 做什么：探测 node 与 lceda-pro 路径 → 下载两个嘉立创官方 Skill → doctor 自检 → 生成 env.json
+# 用法：bash install/install.sh [--strict]
+#   --strict：关键依赖缺失 / 版本不足 / 官方 Skill 下载失败 / doctor 未三项全绿时
+#             非 0 退出（适合自动化门禁）；默认模式仍写 env.json 并汇总环境状态。
+# 做什么：探测 node 与 lceda-pro 路径 → 下载三个嘉立创官方 Skill → doctor 自检 → 生成 env.json
 # 不做什么：不装 lceda-pro 客户端（必须用户自己安装并登录）、不改工程。
 
 set -u
+STRICT=false
+for arg in "$@"; do
+  case "$arg" in
+    --strict) STRICT=true ;;
+    -h|--help) sed -n '2,7p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    *) echo "未知参数：$arg（仅支持 --strict）" >&2; exit 2 ;;
+  esac
+done
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TOOLS="$REPO/tools"
 ENV_JSON="$REPO/env.json"
+STRICT_FAILS=()
+fail() { echo "错误：$*" >&2; STRICT_FAILS+=("$*"); }
 
 echo "== 1/4 探测工具路径 =="
 find_exe() {
@@ -23,10 +35,19 @@ find_exe() {
   return 1
 }
 
-NODE_EXE="$(find_exe node)" || { echo "未找到 node；请装 Node.js >=18 或设 NODE_EXE_DIR" >&2; }
-CLI_EXE="$(find_exe lceda-pro)" || { echo "未找到 lceda-pro；请安装嘉立创 EDA 专业版 >=4.1.116 并登录" >&2; }
+NODE_EXE="$(find_exe node)" || { echo "未找到 node；请装 Node.js >=18 或设 NODE_EXE_DIR" >&2; fail "缺少 node（需 >=18）"; }
+CLI_EXE="$(find_exe lceda-pro)" || { echo "未找到 lceda-pro；请安装嘉立创 EDA 专业版 >=4.1.116 并登录" >&2; fail "缺少 lceda-pro 客户端"; }
 echo "node    : ${NODE_EXE:-未找到}"
 echo "lceda   : ${CLI_EXE:-未找到}"
+if [ -n "${NODE_EXE:-}" ]; then
+  NODE_VER="$("$NODE_EXE" --version 2>/dev/null || true)"
+  NODE_MAJOR="$(printf '%s' "$NODE_VER" | sed -n 's/^v\([0-9][0-9]*\).*/\1/p')"
+  if [ -z "$NODE_MAJOR" ] || [ "$NODE_MAJOR" -lt 18 ] 2>/dev/null; then
+    fail "Node.js 版本不足（需 >=18，当前：${NODE_VER:-未知}）"
+  else
+    echo "node ver: $NODE_VER（>=18）"
+  fi
+fi
 
 echo "== 2/4 下载官方 Skill =="
 mkdir -p "$TOOLS"
@@ -40,7 +61,7 @@ for spec in \
   else
     echo "$name: git clone $url"
     git clone --depth 1 "$url" "$TOOLS/$name" || \
-      echo "警告：$name 下载失败（网络？），请手动放到 tools/$name" >&2
+      { echo "警告：$name 下载失败（网络？），请手动放到 tools/$name" >&2; fail "官方 Skill 下载失败：$name"; }
   fi
 done
 
@@ -50,12 +71,14 @@ if [ -n "${CLI_EXE:-}" ]; then
   doctor_out="$("$CLI_EXE" doctor 2>&1)"
   "$CLI_EXE" mode query
   if printf '%s' "$doctor_out" | grep -q '"ok"[[:space:]]*:[[:space:]]*true' && \
-     printf '%s' "$doctor_out" | grep -q '"connected"[[:space:]]*:[[:space:]]*true'; then
+     printf '%s' "$doctor_out" | grep -q '"connected"[[:space:]]*:[[:space:]]*true' && \
+     printf '%s' "$doctor_out" | grep -q '"versionMatch"[[:space:]]*:[[:space:]]*true'; then
     DOCTOR_OK=true
-    echo "doctor: ok=true / connected=true，客户端连接正常"
+    echo "doctor: ok=true / connected=true / versionMatch=true，客户端连接正常"
   else
-    echo "警告：doctor 未返回 ok/connected 均为 true，客户端可能未登录或版本不匹配。" >&2
+    echo "警告：doctor 未返回 ok/connected/versionMatch 均为 true，客户端可能未登录或版本不匹配。" >&2
     printf '%s\n' "$doctor_out" >&2
+    fail "doctor 未三项全绿（ok/connected/versionMatch）"
   fi
 else
   echo "跳过 doctor：客户端未找到"
@@ -69,7 +92,12 @@ elif command -v python >/dev/null 2>&1; then
   PYTHON_BIN=python
 else
   echo "错误：未找到 python3 / python，无法生成 env.json，请先安装 Python 3。" >&2
+  fail "缺少 Python 3"
+  if [ "$STRICT" = true ]; then exit 1; fi
   exit 1
+fi
+if ! "$PYTHON_BIN" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)' 2>/dev/null; then
+  fail "Python 版本不足（需 >=3.10，当前：$("$PYTHON_BIN" -V 2>&1)）"
 fi
 
 # Git Bash 下 $REPO 形如 /c/... ，Windows 原生 Python 不认 POSIX 路径；
@@ -96,4 +124,15 @@ with open(out, "w", encoding="utf-8") as f:
 print("已写入 %s" % out)
 PY
 
+if [ "${#STRICT_FAILS[@]}" -gt 0 ]; then
+  echo "== 环境状态：未就绪（${#STRICT_FAILS[@]} 项）==" >&2
+  for item in "${STRICT_FAILS[@]}"; do echo "  - $item" >&2; done
+  if [ "$STRICT" = true ]; then
+    echo "严格模式（--strict）：安装门禁未通过，非 0 退出，请勿把 env.json 当作可真实审查的环境。" >&2
+    exit 1
+  fi
+  echo "提示：宽松模式仍已写出 env.json，仅可用于纯本地回归；真实 EDA 审查前请修复上述项，自动化请用 --strict 作门禁。" >&2
+else
+  echo "== 环境状态：就绪（node / lceda-pro / 官方 Skill / doctor 全通过）=="
+fi
 echo "下一步：按 README 第二层加载审查 Skill（install/install-skill.sh 可自动复制到 WorkBuddy 技能目录）"
