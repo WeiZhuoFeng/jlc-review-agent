@@ -1,0 +1,5 @@
+# 嘉立创工程文件、测试 fixture 与规则表都是字节级哈希输入，禁止 Git 自动换行转换。
+# GitHub Actions Windows runner 默认 core.autocrlf=true，会把仓库内的 LF 文本签出为
+# CRLF，导致 fixture sha256 漂移与「无解时文件未被改写」等跨平台误报。
+# 所有平台一律保持仓库原字节（LF），确保审批链哈希与回归结果一致。
+* -text
