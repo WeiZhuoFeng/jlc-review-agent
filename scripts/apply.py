@@ -47,6 +47,15 @@ TMP_DIR = os.path.join(REPO_ROOT, '_review_tmp')
 # --------------------------------------------------------------------------
 # 执行上下文：所有路径均由命令行传入，代码内不写死任何机器绝对路径
 # --------------------------------------------------------------------------
+class PreflightError(RuntimeError):
+    """环境前置不可用（客户端缺失/未连上），尚未写入任何工程文件。
+
+    用于区分「环境没就绪」与「写入失败」：前者零写入、不消耗已落盘的人工批准，
+    审批链保持停在 apply，环境修复后可直接重跑 apply，不必重走 plan/approve。
+    这与 aborted（真实写入失败终态）语义不同，绝不用于掩盖 handler 执行失败。
+    """
+
+
 class Ctx(object):
     """handler 执行上下文。"""
 
@@ -59,7 +68,7 @@ class Ctx(object):
 
     def require_client(self):
         if not self.client or not os.path.isfile(self.client):
-            raise RuntimeError('该 op 需要 EDA 客户端：请用 --client 传入 lceda-pro 可执行文件路径')
+            raise PreflightError('该 op 需要 EDA 客户端：请用 --client 传入 lceda-pro 可执行文件路径')
         return self.client
 
 
@@ -1124,6 +1133,21 @@ def main(argv=None) -> int:
             print(json.dumps({'op': change['op'], 'elapsedSec': elapsed, 'ok': True},
                              ensure_ascii=False), flush=True)
     except BaseException as exc:  # noqa: BLE001
+        # 环境前置不可用且零写入：不写 aborted，保留已落盘的人工批准。
+        # 仍做三方比对实证工程未被 agent 触碰；环境就绪后可直接重跑 apply，
+        # 不必重走 plan/approve（仅环境类前置失败适用，写入失败仍走 aborted）。
+        if isinstance(exc, PreflightError) and not done:
+            summary_removed = drop_stale_summary()
+            preflight_check = restore(project_dir, snapshot_dir, {})
+            print(json.dumps({
+                'ok': False, 'preflightFailed': True, 'approvalPreserved': True,
+                'restored': preflight_check['status'],
+                'error': str(exc) or type(exc).__name__,
+                'summaryRemoved': summary_removed,
+                'hint': '客户端就绪后直接重跑 apply，无需重新 plan/approve',
+            }, ensure_ascii=False))
+            return 3
+
         # KeyboardInterrupt 继承 BaseException 而非 Exception：若只捕 Exception，
         # Ctrl-C 会跳过恢复与 aborted，留下半写入的工程和停在 apply 的链（第四轮评审）。
         # P1：全量 rollback 会吞掉审批等待期工程师的手动修改，改为三方比对 restore——
@@ -1158,6 +1182,7 @@ def main(argv=None) -> int:
             'ok': False, 'rolledBack': False,
             'restored': restore_report['status'],
             'userEditsPreserved': restore_report['userEditsPreserved'],
+            'unattributedChanges': len(restore_report.get('unattributedChanges') or []),
             'unverifiable': restore_report['unverifiable'],
             'perFile': restore_report['perFile'],
             'restoreReport': report_rel,

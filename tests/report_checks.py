@@ -430,6 +430,29 @@ def test_timeline_environment_change():
     check('环境变更' not in r.render_timeline(one), '只有一条批准时不得报告环境变更')
 
 
+def test_severity_groups():
+    """严重级别分组：按权威 op 推导，不采信 diff 明文 severity；附可复制手动步骤。"""
+    changes = [
+        {'op': 'sch.setNoConnect', 'severity': 'critical',
+         'target': {'kind': 'pin', 'ref': 'U1.6'}},
+        {'op': 'pcb.keepout', 'target': {'kind': 'document', 'ref': 'pcb/board.json'}},
+        {'op': 'sch.addDecap', 'target': {'kind': 'part', 'ref': 'U1'},
+         'manualSteps': ['在 U1.8 旁放置 100nF', '接到 GND']},
+    ]
+    html = r.render_severity_groups(changes)
+    check('按严重级别分组' in html, '输出含严重级别分组标题')
+    check('不采信 diff 明文中的 severity 字段' in html, '明确不采信明文级别')
+    check('严重 critical' not in html, '伪造 severity=critical 不得抬高级别')
+    check('警告 warning' in html and '提示 info' in html, 'warning/info 分组齐备')
+    check('一键复制手动步骤' in html and '在 U1.8 旁放置 100nF' in html,
+          'manualSteps 提供可复制文本')
+    check('跳转到 EDA 对象' not in html, '不虚构深链接能力')
+    check(r.render_severity_groups([]) == '', '空方案不输出级别分组')
+    full = r.build_html({'clientDrc': {}, 'localDrc': {}, 'deliverables': {'findings': []}},
+                        {'changes': changes}, {}, {}, [], [])
+    check('按严重级别分组' in full, '级别分组进入完整 HTML 报告')
+
+
 def main():
     test_badge_bool()
     test_reliability_wording()
@@ -454,6 +477,7 @@ def main():
     test_change_evidence_cards_in_full_html()
     test_timeline_triggered_by()
     test_timeline_environment_change()
+    test_severity_groups()
     print('REPORT CHECKS PASSED (%d checks)' % CHECKS)
 
 

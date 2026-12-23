@@ -13,7 +13,9 @@
   - _collect_agent_written：同一文件最后一次写入为准
   - _write_restore_report：落盘报告 sha256 可核对
 """
+import contextlib
 import hashlib
+import io
 import json
 import os
 import shutil
@@ -22,6 +24,8 @@ import tempfile
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts"))
 import apply as a  # noqa: E402
+import state as st  # noqa: E402
+import verify as v  # noqa: E402
 
 CHECKS = 0
 _TMP = []
@@ -239,6 +243,133 @@ def test_evidence_paths():
     check(isinstance(got, str) and got, '跨盘符/绝对路径兜底应返回非空字符串不崩溃')
 
 
+def _setup_approved(tmp, op='sch.setNoConnect', target=None):
+    """构造一条已到 apply（人工批准已落盘）的纯本地审批链，供失败路径用例复用。"""
+    log = os.path.join(tmp, 'log.json')
+    proj = os.path.join(tmp, 'board.eprj3')
+    snap = os.path.join(tmp, 'snapshot')
+    out = os.path.join(tmp, 'out')
+    os.makedirs(os.path.join(proj, 'sch'), exist_ok=True)
+    with open(os.path.join(proj, 'sch', 'dummy.esch2'), 'w', encoding='utf-8') as f:
+        f.write('{}')
+    os.makedirs(out, exist_ok=True)
+    changes = [{'op': op, 'target': target or {'kind': 'pin', 'ref': 'U1.6'}}]
+    digest = st.diff_hash(changes)
+    diff_path = os.path.join(tmp, 'diff.json')
+    with open(diff_path, 'w', encoding='utf-8') as f:
+        json.dump({'changes': changes, 'diffHash': digest}, f, ensure_ascii=False)
+
+    base = ['--log', log, '--actor', 'agent:me', '--target-kind', 'project', '--target-ref', 'board']
+    with contextlib.redirect_stdout(io.StringIO()):
+        check(st.main(['init', '--log', log, '--project-path', 'board.eprj3', '--name', 'board']) == 0,
+              '用例 init 成功')
+        check(st.main(['append', '--state', 'inspect', '--from', 'null'] + base) == 0,
+              '用例 inspect 成功')
+        check(st.main(['append', '--state', 'plan', '--from', 'inspect',
+                       '--diff-hash', digest] + base) == 0,
+              '用例 plan 成功')
+        check(st.main(['append', '--state', 'await_confirm', '--from', 'plan',
+                       '--diff-hash', digest] + base) == 0,
+              '用例 await_confirm 成功')
+        check(st.main(['append', '--state', 'apply', '--from', 'await_confirm',
+                       '--diff-hash', digest, '--approved-by', 'human:alice',
+                       '--approval-source', 'human-cli'] + base) == 0,
+              '用例人工批准成功')
+    return log, proj, snap, out, diff_path
+
+
+def test_preflight_preserves_approval():
+    """环境前置不可用（缺客户端）不得消耗已落盘批准、不得写 aborted（P1-4 痛点）。"""
+    tmp = tempfile.mkdtemp(prefix='preflight-')
+    _TMP.append(tmp)
+    log, proj, snap, out, diff_path = _setup_approved(tmp)
+
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        rc = a.main(['--log', log, '--diff', diff_path, '--project', proj,
+                     '--snapshot', snap, '--actor', 'agent:me'])
+    res = json.loads(buf.getvalue().strip().splitlines()[-1])
+    check(rc == 3 and res.get('preflightFailed') is True and res.get('approvalPreserved') is True,
+          '缺客户端 apply 报 preflightFailed 且保留批准：%s' % res)
+    data = st.load_log(log)
+    check(data['entries'][-1]['state'] == 'apply' and
+          data['entries'][-1].get('approvedBy') == 'human:alice',
+          '前置失败后审批链末状态仍为 apply 且批准人保留')
+    with contextlib.redirect_stdout(io.StringIO()):
+        check(st.main(['check', '--log', log]) == 0, '前置失败后哈希链仍完整可校验')
+
+    check(v.is_preflight_unavailable({'status': 'indeterminate', 'reason': 'client-not-provided'}),
+          'client-not-provided 判为环境前置不可用')
+    check(not v.is_preflight_unavailable({'status': 'indeterminate', 'reason': 'verbose timeout'}),
+          'DRC 超时不判为环境前置不可用（仍应 aborted）')
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        vrc = v.main(['--log', log, '--project', proj, '--out', out, '--actor', 'agent:me'])
+    vres = json.loads(buf.getvalue().strip().splitlines()[-1])
+    check(vrc == 3 and vres.get('approvalPreserved') is True and
+          vres.get('action') == 'preflight-retry', '缺客户端 verify 不消耗批准：%s' % vres)
+    vdata = json.load(open(os.path.join(out, 'verify.json'), encoding='utf-8'))
+    check(vdata.get('approvalPreserved') is True and vdata.get('preflightUnavailable') is True,
+          'verify.json 如实记录前置不可用与批准保留')
+    check(st.load_log(log)['entries'][-1]['state'] == 'apply',
+          'verify 前置失败后审批链仍停在 apply')
+    # 模拟环境就绪后直接用既有批准重跑 verify（DRC 通过）→ 链应正常推进到 verify
+    drc_ok = {'status': 'determinate', 'passed': True}
+    decision = v.decide(drc_ok, 'lceda-pro-cli')
+    check(decision['code'] == 0 and decision['states'][0][0] == 'verify',
+          '环境就绪后既有批准可直接推进 verify，无需重走 approve')
+    check('aborted' not in [e['state'] for e in st.load_log(log)['entries']],
+          '前置失败全程未写 aborted')
+
+
+def test_io_failure_injection_triggers_aborted():
+    """写入中磁盘 I/O 失败（OSError）→ 三方恢复报告 + aborted 终态 + 退出码 3。"""
+    tmp = tempfile.mkdtemp(prefix='io-fail-')
+    _TMP.append(tmp)
+    log, proj, snap, out, diff_path = _setup_approved(tmp)
+    orig = a.ALLOWED_OPS['sch.setNoConnect']
+    sch_file = os.path.join(proj, 'sch', 'dummy.esch2')
+    restore_report = os.path.join(tmp, 'restore.json')
+
+    def failing_op(ctx, change):
+        with open(sch_file, 'w', encoding='utf-8') as f:
+            f.write('{"halfWritten": true}')
+        raise OSError(28, 'No space left on device')
+
+    a.ALLOWED_OPS['sch.setNoConnect'] = failing_op
+    try:
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = a.main(['--log', log, '--diff', diff_path, '--project', proj,
+                         '--snapshot', snap, '--actor', 'agent:me',
+                         '--restore-report', restore_report])
+    finally:
+        a.ALLOWED_OPS['sch.setNoConnect'] = orig
+
+    res = None
+    for ln in reversed([ln for ln in buf.getvalue().splitlines() if ln.strip()]):
+        try:
+            obj = json.loads(ln)
+        except ValueError:
+            continue
+        if isinstance(obj, dict) and 'restored' in obj:
+            res = obj
+            break
+    check(res is not None, 'I/O 失败输出含三方恢复结果 JSON')
+    check(rc == 3 and res.get('ok') is False, 'I/O 失败退出码 3 且不伪装成功')
+    check('No space left on device' in res.get('error', ''), '错误如实保留磁盘 I/O 原因')
+    check(res.get('restored') == 'partial' and
+          res.get('unattributedChanges') == 1,
+          '未归属的半写入不擅自删除，保守保留并报告为 unattributedChanges')
+    check(st.load_log(log)['entries'][-1]['state'] == 'aborted',
+          '真实写入失败写 aborted 终态')
+    with contextlib.redirect_stdout(io.StringIO()):
+        check(st.main(['check', '--log', log]) == 0, 'I/O 失败后哈希链仍完整')
+    check(os.path.isfile(restore_report), '恢复报告落盘可核对')
+    check('halfWritten' in open(sch_file, encoding='utf-8').read(),
+          '半写入文件未被吞掉（保守不删未归属改动）')
+
+
 def main():
     fns = [
         test_decision_matrix,
@@ -251,6 +382,8 @@ def main():
         test_collect_written_last_wins,
         test_write_restore_report,
         test_evidence_paths,
+        test_preflight_preserves_approval,
+        test_io_failure_injection_triggers_aborted,
     ]
     for fn in fns:
         fn()

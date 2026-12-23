@@ -14,6 +14,7 @@ diffHash 只算规范化变更清单（丢弃 ts/id 等易变字段），保证 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import sys
@@ -253,25 +254,27 @@ def main(argv=None) -> int:
 
     # 先落 plan 状态，再落 await_confirm（状态机要求 inspect -> plan -> await_confirm）
     # 状态门禁已在开头前置完成，此处不再重复读取日志。
-    rc = state.main([
-        'append', '--log', args.log, '--schema', args.schema,
-        '--state', 'plan', '--from', 'inspect', '--actor', args.actor,
-        '--target-kind', 'project', '--target-ref', os.path.basename(diff['project'] or ''),
-        '--diff-hash', digest,
-        '--note', '生成方案：%d 条变更 + %d 张只读证据卡片' % (len(changes), len(cards)),
-    ])
-    if rc != 0:
-        raise SystemExit('写入 plan 状态失败')
+    # 子步骤的状态机 JSON 重定向到 stderr，保证 stdout 只有一个可 json.loads 的结果对象。
+    with contextlib.redirect_stdout(sys.stderr):
+        rc = state.main([
+            'append', '--log', args.log, '--schema', args.schema,
+            '--state', 'plan', '--from', 'inspect', '--actor', args.actor,
+            '--target-kind', 'project', '--target-ref', os.path.basename(diff['project'] or ''),
+            '--diff-hash', digest,
+            '--note', '生成方案：%d 条变更 + %d 张只读证据卡片' % (len(changes), len(cards)),
+        ])
+        if rc != 0:
+            raise SystemExit('写入 plan 状态失败')
 
-    rc = state.main([
-        'append', '--log', args.log, '--schema', args.schema,
-        '--state', 'await_confirm', '--from', 'plan', '--actor', args.actor,
-        '--target-kind', 'project', '--target-ref', os.path.basename(diff['project'] or ''),
-        '--diff-hash', digest,
-        '--note', '方案含 %d 条变更，等待工程师批准' % len(changes),
-    ])
-    if rc != 0:
-        raise SystemExit('写入 await_confirm 失败')
+        rc = state.main([
+            'append', '--log', args.log, '--schema', args.schema,
+            '--state', 'await_confirm', '--from', 'plan', '--actor', args.actor,
+            '--target-kind', 'project', '--target-ref', os.path.basename(diff['project'] or ''),
+            '--diff-hash', digest,
+            '--note', '方案含 %d 条变更，等待工程师批准' % len(changes),
+        ])
+        if rc != 0:
+            raise SystemExit('写入 await_confirm 失败')
 
     print(json.dumps({'ok': True, 'diff': diff_path.replace('\\', '/'),
                       'diffHash': digest, 'changes': len(changes),

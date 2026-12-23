@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "jlc-review-agent"
+version = "1.0.0"
+description = "嘉立创 EDA 专业版 .eprj3 工程的人在回路审查 Skill 与独立 CLI"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "WeiZhuoFeng" }]
+dependencies = []
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: OS Independent",
+  "Topic :: Scientific/Engineering :: Electronic Design Automation (EDA)",
+]
+
+# 本仓库交付的是 Skill + 脚本集，不作为 Python 包安装；
+# 统一测试入口见 README「自检命令」（十三条 *_checks.py 回归 + install/selftest.py）。
+[tool.setuptools]
+py-modules = []

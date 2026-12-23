@@ -246,9 +246,16 @@ def test_end_to_end_chain():
                      '--proposal', os.path.join(ROOT, 'tests', 'evidence', 'case3', 'proposal.json'))
         check(r3.returncode == 0, 'CLI plan 成功: %s' % r3.stderr.strip())
         # approve 的 diffHash 必须与 plan 实际算出的一致，硬编码会过不了门禁。
-        # 从落盘的 diff.json 读（plan 的 stdout 混有子步骤 JSON，不能直接 json.loads）。
+        # plan 的 stdout 已收敛为单个 JSON 对象，子步骤日志走 stderr。
+        plan_lines = [ln for ln in r3.stdout.splitlines() if ln.strip()]
+        check(len(plan_lines) == 1, 'plan stdout 只输出一行 JSON（过程日志走 stderr）')
+        plan_json = json.loads(plan_lines[0])
+        check(plan_json['ok'] is True and plan_json['state'] == 'await_confirm',
+              'plan stdout 是可直接解析的单个结果对象')
         diff_path = os.path.join(tmp, 'out', 'diff.json')
-        h = json.load(open(diff_path, encoding='utf-8'))['diffHash']
+        h = plan_json['diffHash']
+        check(h == json.load(open(diff_path, encoding='utf-8'))['diffHash'],
+              'plan stdout 的 diffHash 与落盘 diff.json 一致')
         r4 = run_cli('approve', '--log', log, '--diff-hash', h, '--actor', 'human:e2e',
                      '--approval-source', 'external-ticket',
                      '--target-kind', 'project', '--target-ref', 'demo')

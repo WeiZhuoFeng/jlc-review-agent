@@ -41,7 +41,10 @@ h1 { font-size: 22px; font-weight: 600; margin: 0 0 4px; }
 h2 { font-size: 16px; font-weight: 600; margin: 28px 0 10px;
   border-bottom: 1px solid #d8dee4; padding-bottom: 6px; }
 h3 { font-size: 14px; font-weight: 600; margin: 16px 0 6px; }
-.meta { color: #57606a; font-size: 12px; }
+h4 { font-size: 13px; font-weight: 600; margin: 12px 0 4px; }
+.meta, .small { color: #57606a; font-size: 12px; }
+pre.copyable { background: #f6f8fa; border: 1px solid #d8dee4; border-radius: 4px;
+  padding: 8px 10px; font-size: 12px; white-space: pre-wrap; user-select: all; }
 .badge { display: inline-block; padding: 1px 9px; border-radius: 10px;
   font-size: 12px; font-weight: 600; margin-right: 8px; }
 .badge.ok { background: #dafbe1; color: #1a7f37; }
@@ -282,6 +285,67 @@ def render_changes(changes) -> str:
                            i, esc(ch.get("op")), esc(ref.strip(": ")),
                            cls, label, reason_html))
     out.append("</table>")
+    return "\n".join(out)
+
+
+# 严重级别按权威 op 能力映射，与上面的执行能力分区互为补充（不是第二套判定）：
+# diff 是明文，不采信其中的 severity 字段，避免人工/模型改写降低告警级别。
+_SEVERITY_LABEL = {
+    "critical": ('badge bad', "严重 critical"),
+    "warning": ('badge warn', "警告 warning"),
+    "info": ('badge muted', "提示 info"),
+}
+_SEVERITY_OF = {
+    "sch.setNoConnect": "info",
+    "sch.replacePart": "warning",
+    "pcb.importChanges": "warning",
+    "deliverable.rename": "info",
+    "sch.addDecap": "info",
+    "sch.fixNetLabel": "warning",
+    "pcb.silkAvoid": "warning",
+    "pcb.edgeFit": "warning",
+    "pcb.keepout": "warning",
+}
+
+
+def render_severity_groups(changes) -> str:
+    """按 critical / warning / info 分组展示方案，并附可复制的手动步骤。
+
+    不改动 render_changes 的执行能力分区；不承诺"跳转到 EDA 对象"深链接
+    （客户端无该接口），手动项只给可复制文本步骤。
+    """
+    if not changes:
+        return ""
+    groups = {"critical": [], "warning": [], "info": []}
+    for i, ch in enumerate(changes, 1):
+        if isinstance(ch, dict):
+            groups[_SEVERITY_OF.get(ch.get("op"), "warning")].append((i, ch))
+
+    out = ['<h3>按严重级别分组</h3>',
+           '<p class="note">级别由权威 op 能力映射推导，<b>不采信 diff 明文中的 severity 字段</b>；'
+           '与上方「执行能力分区」互为补充，不改变审批门禁。客户端无对象深链接接口，'
+           '手动项提供可复制文字步骤。</p>']
+    for level in ("critical", "warning", "info"):
+        items = groups[level]
+        if not items:
+            continue
+        cls, label = _SEVERITY_LABEL[level]
+        out.append('<h4><span class="%s">%s</span> · %d 条</h4>' % (cls, label, len(items)))
+        out.append('<ul>')
+        for i, ch in items:
+            target = ch.get("target") or {}
+            ref = "%s: %s" % (target.get("kind", ""), target.get("ref", ""))
+            exec_cls, exec_label = _EXEC_LABEL[_execution_of(ch)]
+            out.append('<li><code>%s</code> %s <span class="%s">%s</span>'
+                       ' <span class="%s">%s</span>（方案 #%d）</li>' % (
+                           esc(ch.get("op")), esc(ref.strip(": ")),
+                           cls, label, exec_cls, exec_label, i))
+            steps = ch.get("manualSteps")
+            if isinstance(steps, list) and steps:
+                text = '\n'.join('%d. %s' % (n, s) for n, s in enumerate(steps, 1))
+                out.append('<p class="small">一键复制手动步骤：<br>'
+                           '<pre class="copyable">%s</pre></p>' % esc(text))
+        out.append('</ul>')
     return "\n".join(out)
 
 
@@ -855,6 +919,7 @@ def build_html(inspect, diff, verify, log, pending, sources, apply_summary=None,
 
     changes = ["<h2>三、改版方案</h2>",
                render_changes((diff or {}).get("changes")),
+               render_severity_groups((diff or {}).get("changes")),
                render_evidence_cards(diff)]
 
     verify_section = [

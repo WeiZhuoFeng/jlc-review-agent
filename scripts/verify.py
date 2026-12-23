@@ -60,6 +60,23 @@ def decide(drc: dict, channel: str) -> dict:
     }
 
 
+# 环境前置不可用（客户端未连上 / 通道启动失败）：这不是对改版的判定结论，
+# 而是"没条件复验"。此时不写 aborted、保留已落盘批准，环境就绪后可直接重跑 verify。
+# 真正拿到客户端结果却不可判定（如超时）仍按 decide() 写 aborted，不无限重试。
+PREFLIGHT_REASONS = frozenset({
+    'client-not-provided', 'cli-error', 'doctor-failed', 'no-client',
+    'client-unavailable', 'precheck-failed',
+    'bridge-not-provided', 'node-not-found', 'probe-script-missing',
+    'bridge-error',
+})
+
+
+def is_preflight_unavailable(drc: dict) -> bool:
+    """区分环境前置不可用与判定级 indeterminate（纯函数）。"""
+    return (drc.get('status') == 'indeterminate'
+            and drc.get('reason') in PREFLIGHT_REASONS)
+
+
 def evidence_arg(path: str) -> str:
     """把落盘的 verify.json 转成 state.py 要求的 kind:path:sha256 引用。
 
@@ -112,8 +129,14 @@ def main(argv=None) -> int:
     # 先算判定，再落盘证据文件：verify.json 必须自带 status/action，
     # 且落盘内容要与状态条目引用的 sha256 完全一致（先落盘后不可再改）。
     decision = decide(drc, channel)
+    preflight = is_preflight_unavailable(drc)
+    if preflight:
+        decision = {**decision, 'action': 'preflight-retry', 'states': []}
     result = {'stage': 'verify', 'channel': channel, 'clientDrc': drc,
               'status': decision['status'], 'action': decision['action']}
+    if preflight:
+        result['preflightUnavailable'] = True
+        result['approvalPreserved'] = True
 
     # 根因回溯（评审 P1）：复验未通过时，指向触发本次改版的最近一条 apply 审批。
     # 只做一步标注、不新增状态（verify 失败仍走 verify→inspect），不自动撤销批准。
@@ -153,11 +176,15 @@ def main(argv=None) -> int:
     code = decision['code']
 
     # verify.json 已在追加状态前落盘并被引用，此处只输出位置。
-    print(json.dumps({'ok': code == 0, 'status': result['status'],
-                      'action': result['action'], 'channel': channel,
-                      'triggeredBy': triggered_by,
-                      'evidence': path.replace('\\', '/')},
-                     ensure_ascii=False))
+    out = {'ok': code == 0, 'status': result['status'],
+           'action': result['action'], 'channel': channel,
+           'triggeredBy': triggered_by,
+           'evidence': path.replace('\\', '/')}
+    if preflight:
+        out.update({'preflightUnavailable': True, 'approvalPreserved': True,
+                    'reason': drc.get('reason'),
+                    'hint': '环境就绪后直接重跑 verify，无需重新 approve'})
+    print(json.dumps(out, ensure_ascii=False))
     return code
 
 

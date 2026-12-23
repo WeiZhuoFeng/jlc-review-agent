@@ -56,14 +56,31 @@ $skills = @(
     @{ Name = 'easyeda-eprj3';  Url = 'https://github.com/easyeda/easyeda-eprj3-skill' },
     @{ Name = 'easyeda-format'; Url = 'https://github.com/easyeda/easyeda-format-skill' }
 )
+$skillCommits = [ordered]@{}
+$pinMap = @{}
+foreach ($item in ($env:EASYEDA_SKILL_PINS -split '[;,]')) {
+    if ($item -match '^([^=]+)=(.+)$') { $pinMap[$Matches[1]] = $Matches[2] }
+}
 foreach ($s in $skills) {
     $dst = Join-Path $ToolsDir $s.Name
-    if (Test-Path $dst) {
+    if (Test-Path (Join-Path $dst '.git')) {
         Write-Host "$($s.Name): 已存在，跳过"
     } else {
         Write-Host "$($s.Name): git clone $($s.Url)"
         git clone --depth 1 $s.Url $dst
         if ($LASTEXITCODE -ne 0) { Write-Warning "$($s.Name) 下载失败（网络？）；稍后手动放到 tools\$($s.Name)" }
+    }
+    $pin = if ($pinMap.ContainsKey($s.Name)) { $pinMap[$s.Name] } else { $env:EASYEDA_SKILL_COMMIT }
+    if ($pin -and (Test-Path (Join-Path $dst '.git'))) {
+        git -C $dst cat-file -e "$pin^{commit}" 2>$null
+        if ($LASTEXITCODE -ne 0) { git -C $dst fetch --depth 1 origin $pin 2>$null | Out-Null }
+        git -C $dst checkout -q $pin
+        if ($LASTEXITCODE -ne 0) { Write-Warning "$($s.Name): 无法锁定到 $pin" }
+    }
+    $rev = (git -C $dst rev-parse HEAD 2>$null)
+    if ($LASTEXITCODE -eq 0 -and $rev) {
+        Write-Host "$($s.Name): commit $rev"
+        $skillCommits[$s.Name] = $rev
     }
 }
 }  # /else（git 可用时）
@@ -93,6 +110,7 @@ $envObj = [ordered]@{
     bridge = if ($nodeExe) { Join-Path $ToolsDir 'easyeda-eprj3\scripts\eda.js' } else { $null }
     skillsDir = $ToolsDir
     doctorOk = $doctorOk
+    officialSkillCommits = $skillCommits
     generatedAt = (Get-Date).ToUniversalTime().ToString('o')
 }
 # PS 5.1 的 Set-Content -Encoding UTF8 会写 BOM，Python json.load 读 BOM 会崩

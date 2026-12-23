@@ -21,6 +21,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from datetime import datetime
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -248,7 +249,15 @@ def main(argv=None) -> int:
     out_dir = os.path.abspath(args.out)
     os.makedirs(out_dir, exist_ok=True)
 
+    t_all = time.monotonic()
+    timings: dict[str, float] = {}
+
+    def mark(key: str, t0: float) -> None:
+        timings[key] = round((time.monotonic() - t0) * 1000, 1)
+
+    t0 = time.monotonic()
     checks = precheck(project, args.client)
+    mark('precheck', t0)
     failed = [k for k, v in checks.items() if not v.get('ok')]
 
     result = {
@@ -263,22 +272,29 @@ def main(argv=None) -> int:
         # 前置自检不过就停，不进入检查项，也不假装成功
         result['status'] = 'blocked'
         result['reason'] = 'precheck-failed'
+        mark('total', t_all)
+        result['timings'] = timings
         _emit(result, out_dir, args.json)
         return 2
 
     # 客户端 DRC：有 --client 走 lceda-pro CLI（与 verify/apply 同一条稳定通道），
     # 否则降级 eda.js（实测 eda.js 在 4.1.128 下会 300s 超时并残留会话）
+    t0 = time.monotonic()
     if args.client:
         result['clientDrc'] = eda_cli.collect_client_drc_cli(
             project, args.client, out_dir, with_categories=True)
     else:
         result['clientDrc'] = collect_client_drc(project, args.bridge, out_dir,
                                                  resolve_node(args.node))
+    mark('clientDrc', t0)
+    t0 = time.monotonic()
     result['localDrc'] = collect_local_drc(project, args.bridge, out_dir,
                                            resolve_node(args.node), args.design)
+    mark('localDrc', t0)
 
     # 本地丝印压焊盘（DFM-SLK，deterministic-script）：只读解析 .epcb2，
     # 按封装局部坐标判定，不调用客户端、不改工程。独立字段，不覆盖客户端 DRC 的顶层判定口径。
+    t0 = time.monotonic()
     if args.no_silk:
         result['dfmSilk'] = {'status': 'skipped', 'reason': 'disabled-by-flag',
                              'decision': 'deterministic-script'}
@@ -298,7 +314,10 @@ def main(argv=None) -> int:
             result['dfmSilk'] = {'status': 'indeterminate', 'decision': 'deterministic-script',
                                  'error': str(exc), 'note': '本地丝印检测异常，不默认通过'}
 
+    mark('dfmSilk', t0)
+
     # 本地 DFM 几何测量（DFM-TRK/CLR/EDG/DRL）：只报线索，不改工程、不覆盖 DRC 判定。
+    t0 = time.monotonic()
     if args.no_dfm:
         result['dfmGeometry'] = {'status': 'skipped', 'reason': 'disabled-by-flag',
                                  'decision': 'local-readonly-advisory'}
@@ -318,9 +337,13 @@ def main(argv=None) -> int:
                                      'decision': 'local-readonly-advisory',
                                      'error': str(exc), 'note': '本地 DFM 测量异常，不默认通过'}
 
+    mark('dfmGeometry', t0)
+    t0 = time.monotonic()
     result['deliverables'] = collect_deliverables(project)
+    mark('deliverables', t0)
 
     # 可选网表：去耦建议（suggest-only）与接口级确定性规则共用同一份输入
+    t0 = time.monotonic()
     netlist = None
     if args.netlist:
         with open(args.netlist, encoding='utf-8') as f:
@@ -330,9 +353,11 @@ def main(argv=None) -> int:
     else:
         result['decoupling'] = {'status': 'not-provided',
                                 'note': '未提供 --netlist，未做去耦建议'}
+    mark('decoupling', t0)
 
     # 接口级确定性规则（10 条，纯网表拓扑/参数）：只出证据卡片，不改工程。
     # 无网表时显式记 indeterminate，不默认通过；不参与顶层 status（仍由客户端 DRC 判定）。
+    t0 = time.monotonic()
     if args.no_interface:
         result['interfaceChecks'] = {'status': 'skipped', 'reason': 'disabled-by-flag',
                                     'decision': 'deterministic-script'}
@@ -352,6 +377,7 @@ def main(argv=None) -> int:
                                          'decision': 'deterministic-script',
                                          'error': str(exc),
                                          'note': '接口级规则检查异常，不默认通过'}
+    mark('interfaceChecks', t0)
 
     # 汇总判定：只认客户端 DRC
     cd = result['clientDrc']
@@ -360,6 +386,8 @@ def main(argv=None) -> int:
     else:
         result['status'] = 'pass' if cd['passed'] else 'fail'
 
+    mark('total', t_all)
+    result['timings'] = timings
     _emit(result, out_dir, args.json)
     return 0
 

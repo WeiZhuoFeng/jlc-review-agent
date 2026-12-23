@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """jlc-review —— 嘉立创 EDA 工程审查的独立 CLI 入口。
 
-把核心链路 init → check → inspect → plan → approve → apply → verify → log
+把核心链路 check → init → inspect → plan → approve → apply → verify → log
 封装为命令行子命令，让审查能力**不依赖 DSH / WorkBuddy 宿主的 Skill 自动加载机制**。
+（check 产出 inspect.json 与 init 建链互不依赖，与 run.sh 顺序一致；plan 需两者齐备。）
 
 设计约定（诚信红线，勿改）：
   1. 本文件只做「参数转发 + 友好提示 + 防后门」，不重新实现任何判定逻辑；
@@ -117,9 +118,9 @@ SUBCOMMAND_HELP = {
 
 # 每个子命令成功后的「下一步」提示（写到 stderr，不污染底层脚本的 JSON 输出）。
 NEXT_HINT = {
-    'init':    '审批链已初始化。下一步跑 inspect 写入首个状态。',
-    'inspect': 'inspect 状态已落盘。下一步跑 plan 生成方案。',
-    'check':   '下一步：用 init + inspect 写入审批链起点，再跑 plan。',
+    'init':    '审批链已初始化。下一步跑 inspect 写入首个状态（plan 还需 check 产出的 inspect.json）。',
+    'inspect': 'inspect 状态已落盘；确认有效 inspect.json 后跑 plan 生成方案。',
+    'check':   '下一步：init + inspect 写入审批链起点，再跑 plan（check 与 init 互不依赖）。',
     'plan':    '已停在 await_confirm，工程零改动。需人工审阅 diff 后跑 approve。',
     'approve': '已落盘人工批准（apply 状态）。现在可跑 apply 执行白名单写入。',
     'apply':   '写入完成（成功或已干净回滚）。现在跑 verify 做客户端 DRC 复验。',

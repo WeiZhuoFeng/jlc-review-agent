@@ -89,7 +89,7 @@
 
 ### 环境已就绪：两条命令
 
-- **只装环境**（探测路径 + 下载官方 Skill + doctor + `env.json`）：Windows PowerShell 用 `powershell -ExecutionPolicy Bypass -File install\install.ps1`，macOS / Linux / Git Bash 用 `bash install/install.sh`。脚本只探测标准路径、不写死机器绝对路径；自定义位置用环境变量 `LCEDA_PRO_DIR`、`NODE_EXE_DIR`。**不装客户端**（GUI 授权必须本人做）。自动化/CI 门禁请加 `--strict`：缺 node/Python 或版本不足、官方 Skill 下载失败、doctor 未 `ok/connected/versionMatch` 三项全绿时非 0 退出；默认模式仍写 `env.json` 但会明确汇总未就绪项。`env.json` 与 `tools/` 为安装生成物，已 `.gitignore`
+- **只装环境**（探测路径 + 下载官方 Skill + doctor + `env.json`）：Windows PowerShell 用 `powershell -ExecutionPolicy Bypass -File install\install.ps1`，macOS / Linux / Git Bash 用 `bash install/install.sh`。脚本只探测标准路径、不写死机器绝对路径；自定义位置用环境变量 `LCEDA_PRO_DIR`、`NODE_EXE_DIR`。**不装客户端**（GUI 授权必须本人做）。自动化/CI 门禁请加 `--strict`：缺 node/Python 或版本不足、官方 Skill 下载失败、doctor 未 `ok/connected/versionMatch` 三项全绿时非 0 退出；默认模式仍写 `env.json` 但会明确汇总未就绪项。`env.json` 与 `tools/` 为安装生成物，已 `.gitignore`。`env.json` 的 `officialSkillCommits` 记录三个官方 Skill 的实际 commit；要跨机器复现同一版本，用 `EASYEDA_SKILL_PINS="easyeda-cli=<sha>;easyeda-eprj3=<sha>;easyeda-format=<sha>"` 按仓库分别锁定（单值回退 `EASYEDA_SKILL_COMMIT`），锁定失败在 `--strict` 下会非 0 退出
 - **一路跑到方案**（推荐）：`bash run.sh` 串起「装环境 → 装审查 Skill → 十三套自检 → `check` → `init`/`append inspect` → `plan`」，停在 `await_confirm` 出 diff 等你批准。参数 `--project <工程>` / `--proposal <json>` / `--skip-install` / `--help`；路径可用 `NODE_EXE`/`LCEDA_EXE`/`PYTHON_EXE`/`BRIDGE_JS`/`DESIGN_JSON` 覆盖。**硬门禁：绝不自动批准、绝不执行 apply；`plan` 未生成方案或审批链校验失败时脚本非 0 退出，不打印不存在的 diff/approve 模板。** 已实测 `--skip-install` 在 DRC `indeterminate` 时退出 1 并说明原因、不伪绿。
 
 下面三层是**手工配置**细节（脚本跑过后可跳过）；approve/apply/verify 由你本人审阅 diff 后手动执行。
@@ -229,14 +229,14 @@ lceda-pro doctor        # 期望 ok:true / connected:true / versionMatch:true
 # 具体检查命令见「审查 Skill → 运行」，按你的工程路径替换参数
 python tests/schema_checks.py .review/decision-log.schema.json   # 34 项断言
 python tests/state_checks.py                                     # 44 项状态/门禁/环境上下文/时间戳/根因回溯/环境变更提示用例
-python tests/report_checks.py                                    # 92 项报告回归断言（含前后证据对照卡片 + 根因/环境变更展示 + 供应链演示区块）
+python tests/report_checks.py                                    # 100 项报告回归断言（含前后证据对照卡片 + 根因/环境变更展示 + 供应链演示区块）
 python tests/apply_checks.py                                     # 23 项 apply 回归
 python tests/silk_checks.py                                      # 46 项 DFM-SLK 回归（无需客户端）
-python tests/cli_checks.py                                       # 111 项独立 CLI（路由/防后门/help/端到端/自检证据驱动）
+python tests/cli_checks.py                                       # 114 项独立 CLI（路由/防后门/help/端到端/自检证据驱动）
 python tests/plan_checks.py                                      # 61 项执行能力标注/报告分区/防伪造回归
 python tests/interface_checks.py                                 # 50 项接口级规则/证据卡片/stale 标记回归
 python tests/pcb_ops_checks.py                                   # 59 项三个 PCB op/落盘判据/防伪造回归
-python tests/restore_checks.py                                   # 34 项失败回滚三方比对/用户修改保留/字节级判据回归
+python tests/restore_checks.py                                   # 62 项失败回滚三方比对/前置失败保留批准/I-O 失败注入回归
 python tests/evidence_gate_checks.py                              # 28 项证据引用门禁/无引用降级/不进审批流回归
 python tests/supply_candidates_checks.py                          # 63 项供应链演示快照/候选提案/不可执行红线回归
 python tests/validate_rules_checks.py                             # 21 项规则表/状态转换矩阵确定性校验（防规则漂移与合成数据越界）
@@ -247,7 +247,7 @@ python install/selftest.py --run-tests                            # 安装自检
 
 | 范围 | 脚本 | 是否需嘉立创客户端 | 运行方式 |
 |---|---|---|---|
-| 结构/状态机/apply/报告/丝印/CLI/方案标注/接口级规则/PCB op/失败恢复/证据门禁/供应链演示 | 上面 12 套 `tests/*_checks.py` | ❌ 不需要（纯标准库 + 本地文件） | **CI 强制**：push/PR 到 `main` 时由 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) 自动跑；本地也可手动跑 |
+| 结构/状态机/apply/报告/丝印/CLI/方案标注/接口级规则/PCB op/失败恢复/证据门禁/供应链演示/规则校验 | 上面 13 套 `tests/*_checks.py` | ❌ 不需要（纯标准库 + 本地文件） | **CI 强制**：push/PR 到 `main` 时由 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) 在 `ubuntu-latest` + `windows-latest` × Python 3.11/3.12 矩阵自动跑；Windows 另含 `.ps1` 语法检查；本地也可手动跑 |
 | 真实 EDA 落盘（setNoConnect/importChanges/replacePart） | `tests/case1.md` ~ `case4.md` | ✅ 需要 `lceda-pro` + 官方 bridge | **手动**：客户端环境不具备，CI 不跑；实测数字见各 case 文档与 `tests/evidence/` |
 
 丝印、DFM 几何与 `pcb_ops_checks.py` 共用已入库的 `examples/li-ion-555-breathing.eprj3` 作 fixture（其 PCB 的 sha256 已作为断言写进 `silk_checks.py`，与历史 `case5` 为同一份），CI checkout 后能真跑 46/59 项，不会静默跳过造成假绿。新增的第 9 套用 fake 会话验证「API 返回成功但磁盘没变」必须报错，并用变异测试确认断言不是恒真；真实客户端端到端证据归档在 `tests/evidence/pcb-ops-unlock-2026-12-14/`，CI 不跑客户端。
@@ -257,6 +257,7 @@ python install/selftest.py --run-tests                            # 安装自检
 - **无 bridge 时输出 `indeterminate` 是正确行为，不是失败**：确定性判定要求 `doctor` 三项均正常；没有客户端会话时 Skill 会如实报"不可判定"，不会假装通过。
 - **`apply` 已接入真实 EDA**（2026-12-09）：`sch.setNoConnect` 与 `pcb.importChanges` 均已实装，全链实测 `verify` 拿到 `passed:true`；`sch.replacePart` 受限 MVP 已实测落盘（需提案提供 libraryUuid+name；R1→10K 实测 SCH 352,931→394,398 B）。`sch.fixNetLabel` 仍为占位，走到会抛未实现 → 回滚 → 记 `aborted`；`sch.addDecap` 只出建议，这是**已知限制而非 bug**。
 - **成功判据是磁盘，不是返回值**：`importChanges` / `save()` 返回 `true` 都不代表已写盘，op 成功一律看 `pcb/*.epcb2` 的 sha/size 是否真的变了。
+- **环境前置失败不消耗批准**：`apply` 在零写入且客户端缺失、`verify` 在客户端/bridge 未就绪时，返回 `3` 并如实落盘 `preflightFailed` / `approvalPreserved`，审批链仍停在 `apply`、不写 `aborted`；环境就绪后可直接重跑，不必重走 `plan/approve`。真实写入失败或拿到客户端结果却不可判定仍按原逻辑 `aborted` 终态
 
 ## 能力矩阵：哪些能改、哪些只能报、哪些直接拒
 
@@ -572,11 +573,13 @@ node scripts/eda.js run --dir <project>.eprj3 --file export.js --pcb --save
 ├── DEVLOG.md          # 从项目启动起的真实连续记录（评审用）
 ├── jlc-review.py      # 独立 CLI 入口（check/plan/approve/apply/verify/log，不依赖宿主加载）
 ├── .gitignore
-├── .github/workflows/ # CI：push/PR 自动跑 10 套纯本地回归
+├── .github/workflows/ # CI：push/PR 自动跑 13 套纯本地回归（Windows/Linux × Py3.11/3.12）
+├── LICENSE            # MIT 许可证
+├── pyproject.toml     # 项目元数据与 Python>=3.10 声明（纯标准库、无第三方依赖）
 ├── skills/            # 对官方 Skill 的封装与调用约定
 ├── rules/             # 审查规则（DFM 几何/丝印/接口级/叠层/供应链）
 ├── scripts/           # 可执行脚本（构造、检查、导出）
-├── tests/             # 可运行测试案例 + 10 套回归脚本
+├── tests/             # 可运行测试案例 + 13 套回归脚本
 ├── examples/          # 示例工程与最小复现（含丝印测试 fixture）
 ├── install/           # 一键安装 + Skill 自动加载脚本（探测路径，不写死绝对路径）
 └── .review/           # 审查结果、diff 与审批记录（运行期产物）
@@ -591,7 +594,7 @@ node scripts/eda.js run --dir <project>.eprj3 --file export.js --pcb --save
 - [x] 工程数据路线拍板（本地 `.eprj3`）
 - [x] 仓库脚手架与记录归档
 - [x] 只读检查器（规则引擎部分，含 DFM/交付物检查）
-- [x] 改版 diff 生成与审批状态机（7 状态 + 哈希链，十三套自检 34/44/92/23/46/111/61/50/59/34/28/63 项全通过，CI 自动跑）
+- [x] 改版 diff 生成与审批状态机（7 状态 + 哈希链 + 环境前置失败保留批准，十三套自检 34/44/100/23/46/114/61/50/59/62/28/63/21 项全通过，CI 自动跑）
 - [x] 写入白名单与快照 + 失败三方比对恢复（byte-exact 回滚、保留用户手动修改）
 - [x] ≥3 个可运行测试案例（真实工程实跑）
 - [x] **边界决定：不引入 LLM 语义层**（需求一致性由宿主/人工判断，见「生态定位与边界」；保住离线、确定性、零 token 成本）
@@ -648,14 +651,14 @@ tests/
 ├── case1.md ~ case4.md       # 四个可运行案例（case4 为 replacePart 实测）
 ├── schema_checks.py          # 审批链 schema 结构断言（34 项）
 ├── state_checks.py           # 状态机/门禁/环境上下文/时间戳/根因回溯/环境变更提示 44 个正反用例
-├── report_checks.py          # 报告诚信/健壮性回归（92 项，含丝印/DFM 渲染 + 前后证据对照卡片 + 根因/环境变更展示 + 供应链演示区块；执行能力分区断言在 plan_checks）
+├── report_checks.py          # 报告诚信/健壮性/严重级别分组回归（100 项，含丝印/DFM 渲染 + 前后证据对照卡片 + 根因/环境变更展示 + 供应链演示区块；执行能力分区断言在 plan_checks）
 ├── apply_checks.py           # apply 白名单/replacePart 回归（23 项）
 ├── silk_checks.py            # DFM-SLK + DFM 几何测量回归（46 项，纯本地无客户端）
-├── cli_checks.py             # 独立 CLI + 安装自检回归（111 项）
+├── cli_checks.py             # 独立 CLI + 安装自检回归（114 项）
 ├── plan_checks.py            # 执行能力标注/报告分区/防伪造（61 项，含报告分区三态与防 diff 伪造断言）
 ├── interface_checks.py       # 接口级规则/证据卡片/stale 标记（50 项）
 ├── pcb_ops_checks.py         # 三个 PCB 解锁 op + 落盘判据 + 防伪造（59 项）
-├── restore_checks.py         # 失败三方比对恢复 + 用户修改保留 + 字节级判据（34 项）
+├── restore_checks.py         # 失败三方比对恢复 + 前置失败保留批准 + I/O 失败注入（62 项）
 ├── evidence_gate_checks.py   # 证据引用门禁/无引用降级/不进审批流（28 项）
 ├── supply_candidates_checks.py # 供应链演示快照/候选提案/不可执行红线（63 项）
 ├── validate_rules_checks.py  # 规则表/状态转换矩阵校验正反用例（21 项）
@@ -728,14 +731,14 @@ python scripts/verify.py --log tests/evidence/decision-log.json \
 ```bash
 python tests/schema_checks.py .review/decision-log.schema.json   # 约束 schema 结构（34 项断言）
 python tests/state_checks.py                                     # 状态机/门禁/环境上下文/时间戳/根因回溯/环境变更提示（44 项）
-python tests/report_checks.py                                    # 报告诚信/健壮性回归（92 项，含前后证据对照卡片 + 根因/环境变更 + 供应链演示区块）
+python tests/report_checks.py                                    # 报告诚信/健壮性/严重级别分组回归（100 项，含前后证据对照卡片 + 根因/环境变更 + 供应链演示区块）
 python tests/apply_checks.py                                     # apply 白名单/replacePart 回归（23 项）
 python tests/silk_checks.py                                      # DFM-SLK + DFM 几何测量回归（46 项，无需客户端）
-python tests/cli_checks.py                                       # 独立 CLI + 安装自检回归（111 项）
+python tests/cli_checks.py                                       # 独立 CLI + 安装自检回归（114 项）
 python tests/plan_checks.py                                      # 执行能力标注/报告分区/防伪造（61 项）
 python tests/interface_checks.py                                 # 接口级规则 + 证据卡片 + stale 标记（50 项）
 python tests/pcb_ops_checks.py                                   # 三个 PCB op + 落盘判据 + 防伪造（59 项）
-python tests/restore_checks.py                                   # 失败三方比对恢复 + 用户修改保留 + 字节级判据（34 项）
+python tests/restore_checks.py                                   # 失败三方比对恢复 + 前置失败保留批准 + I/O 失败注入（62 项）
 python tests/evidence_gate_checks.py                              # 证据引用门禁/无引用降级/不进审批流（28 项）
 python tests/supply_candidates_checks.py                          # 供应链演示快照/候选提案/不可执行红线（63 项）
 python tests/validate_rules_checks.py                             # 规则表/状态转换矩阵校验正反用例（21 项）
@@ -770,7 +773,9 @@ python scripts/report.py \
 # 可选：--before sch-before.png --after sch-after.png 生成前后截图并排对照（用户提供的真截图，第八节）
 ```
 
-样例产物见 [tests/evidence/case3/report.html](tests/evidence/case3/report.html)。报告只负责展示，哈希链完整性请用 `scripts/state.py check` 独立校验。
+样例产物见 [tests/evidence/case3/report.html](tests/evidence/case3/report.html)。报告只负责展示，哈希链完整性请用 `scripts/state.py check` 独立校验。方案除按「执行能力分区」外，另按 `critical / warning / info` 分组：级别由权威 op 能力映射推导，**不采信 diff 明文里的 `severity` 字段**，手动项附可复制文字步骤（客户端无对象深链接接口，不虚构跳转能力）。
+
+`inspect.json` 的 `timings` 字段记录各阶段耗时（毫秒：`precheck` / `clientDrc` / `localDrc` / `dfmSilk` / `dfmGeometry` / `deliverables` / `decoupling` / `interfaceChecks` / `total`），便于定位大工程的热点；耗时只作观测，不参与任何判定。
 
 ### 已知限制
 
