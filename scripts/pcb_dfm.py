@@ -349,7 +349,7 @@ def detect(project, rules_path=None, overrides=None):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description='本地只读 DFM 几何测量（不判定通过/失败）')
+    ap = argparse.ArgumentParser(description='本地只读 DFM 几何测量（不判定通过/失败）', allow_abbrev=False)
     ap.add_argument('--project', required=True, help='.eprj3 工程目录')
     ap.add_argument('--rules', default=os.path.join(REPO_ROOT, 'rules', 'dfm.json'))
     ap.add_argument('--override', action='append', default=[], metavar='METRIC=VALUE',

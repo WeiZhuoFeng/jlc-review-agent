@@ -90,7 +90,7 @@
 ### 环境已就绪：两条命令
 
 - **只装环境**（探测路径 + 下载官方 Skill + doctor + `env.json`）：Windows PowerShell 用 `powershell -ExecutionPolicy Bypass -File install\install.ps1`，macOS / Linux / Git Bash 用 `bash install/install.sh`。脚本只探测标准路径、不写死机器绝对路径；自定义位置用环境变量 `LCEDA_PRO_DIR`、`NODE_EXE_DIR`。**不装客户端**（GUI 授权必须本人做）。自动化/CI 门禁请加 `--strict`：缺 node/Python 或版本不足、官方 Skill 下载失败、doctor 未 `ok/connected/versionMatch` 三项全绿时非 0 退出；默认模式仍写 `env.json` 但会明确汇总未就绪项。`env.json` 与 `tools/` 为安装生成物，已 `.gitignore`
-- **一路跑到方案**（推荐）：`bash run.sh` 串起「装环境 → 装审查 Skill → 十二套自检 → `check` → `init`/`append inspect` → `plan`」，停在 `await_confirm` 出 diff 等你批准。参数 `--project <工程>` / `--proposal <json>` / `--skip-install` / `--help`；路径可用 `NODE_EXE`/`LCEDA_EXE`/`PYTHON_EXE`/`BRIDGE_JS`/`DESIGN_JSON` 覆盖。**硬门禁：绝不自动批准、绝不执行 apply；`plan` 未生成方案或审批链校验失败时脚本非 0 退出，不打印不存在的 diff/approve 模板。** 已实测 `--skip-install` 在 DRC `indeterminate` 时退出 1 并说明原因、不伪绿。
+- **一路跑到方案**（推荐）：`bash run.sh` 串起「装环境 → 装审查 Skill → 十三套自检 → `check` → `init`/`append inspect` → `plan`」，停在 `await_confirm` 出 diff 等你批准。参数 `--project <工程>` / `--proposal <json>` / `--skip-install` / `--help`；路径可用 `NODE_EXE`/`LCEDA_EXE`/`PYTHON_EXE`/`BRIDGE_JS`/`DESIGN_JSON` 覆盖。**硬门禁：绝不自动批准、绝不执行 apply；`plan` 未生成方案或审批链校验失败时脚本非 0 退出，不打印不存在的 diff/approve 模板。** 已实测 `--skip-install` 在 DRC `indeterminate` 时退出 1 并说明原因、不伪绿。
 
 下面三层是**手工配置**细节（脚本跑过后可跳过）；approve/apply/verify 由你本人审阅 diff 后手动执行。
 
@@ -127,7 +127,7 @@ lceda-pro mode query    # 记录运行模式（ONLINE / HALF_OFFLINE / OFFLINE�
 
 - 在 DSH / WorkBuddy 里把 `skills/review/SKILL.md`（连同 `skills/review/reference/api-names.md`）作为 Skill 加载，或直接在会话里喂给它并说"按这个 SKILL.md 执行"
 - WorkBuddy 侧可跑 `install/install-skill.ps1`（或 `.sh`），把 Skill 复制到用户级技能目录 `~/.workbuddy/skills/reviews/` 尝试自动加载；脚本同时生成 `install/START_PROMPT.txt`，DSH 新窗口可直接粘贴
-- **安装自检（正式步骤）**：`python install/selftest.py --run-tests`，输出 `ok:true` 才算装好；它检查 Skill 本体、仓库指针、规则/schema/测试/CLI 和十二套回归。字段 `dshAutoLoadVerified` 由实测证据文件 `install/autoload-evidence.json` 驱动——**无证据、字段不全或 `machine` 与当前主机不匹配一律 `false`，自检脚本绝不冒充已验证**。可用 `--skill-dir` 指定非默认目录，`--out` 落盘 JSON 证据
+- **安装自检（正式步骤）**：`python install/selftest.py --run-tests`，输出 `ok:true` 才算装好；它检查 Skill 本体、仓库指针、规则/schema/测试/CLI 和十三套回归。字段 `dshAutoLoadVerified` 由实测证据文件 `install/autoload-evidence.json` 驱动——**无证据、字段不全或 `machine` 与当前主机不匹配一律 `false`，自检脚本绝不冒充已验证**。可用 `--skill-dir` 指定非默认目录，`--out` 落盘 JSON 证据
 - **DSH 自动加载：已于 2026-12-15 由本人新窗口实测确认生效**（新窗口无需粘贴即识别 Skill、按 `inspect→plan→await_confirm` 走并停在确认处、不自行写工程；审批链 3 条哈希校验通过）。证据见 `install/autoload-evidence.json`，宿主版本号截图未显示故记为"未记录"，不臆造。步骤与判定标准见工作区 `DSH交接/10-…`、`11-…`。证据绑定 `machine` 指纹、不跨机器迁移（由 selftest 程序强制校验），换环境/换机器需各自实测
 - 加载后 Agent 才具备 `inspect → plan → await_confirm → apply → verify` 的全流程能力
 
@@ -159,6 +159,15 @@ lceda-pro doctor
 - Windows 下 `$(command -v node)` 可能返回 `/c/.../node` 形式，Python 不认，脚本里直接写 `node.exe` 绝对路径
 - `importChanges` / `save()` 返回 `true` 不算落盘，成功看磁盘 sha/size 是否真的变了
 - **证据文件怎么读**：`inspect.json` / `diff.json` / `verify.json` / `decision-log.json` 等各文件含义与哈希链说明见下面[「证据与记录」](#证据与记录)；HTML 报告的证据对照卡片见同节
+- **退出码约定**（`jlc-review.py` 透传底层脚本；`run.sh` 同口径）：
+
+  | 码 | 含义 |
+  |---|---|
+  | `0` | 成功（`run.sh` 表示已停在 `await_confirm` 出方案，工程零改动） |
+  | `1` | 业务拒绝：审批链/哈希校验失败、`plan` 拒绝基于 `indeterminate` 出方案、`selftest` / `validate-rules` 不通过、安装 `--strict` 依赖未就绪 |
+  | `2` | 参数或前置错误：缺/未知子命令、后门或重复单值参数、approve 门禁前置不满足、argparse 报错、`check` 的 `doctor` 前置未通过 |
+  | `3` | `apply` / `verify` 执行失败（含无客户端会话、写入失败回滚 `aborted`、复验不通过） |
+  | `130` | `apply` 被用户中断（Ctrl+C），已按三方快照恢复 |
 
 ## 如何调用审查 Skill
 
@@ -205,7 +214,7 @@ python jlc-review.py log     --log <log.json>                 # 只校验审批�
 
 顺序约束：`check`（产出 `inspect.json`）与 `init` → `append inspect`（建审批链起点）互不依赖，可先 `check` 再 `init`（`run.sh` 的顺序），也可先 `init` 再 `check`；但 `plan` 必须同时读到已落盘的 inspect 状态与有效 `inspect.json` 才生成方案。若跳过 `init`/`inspect`，`plan` 会因日志不存在或末状态不对而拒绝（exit 1）。
 
-**哪几步需客户端（无 `lceda-pro` 时）**：`init / inspect / plan / approve / log` 五步纯本地可跑（CI 覆盖 `init / inspect / plan / approve` 四步的真实执行；`log` 只有 `--help` 用例，不做端到端执行）；`check / apply / verify` 三步需要嘉立创客户端会话——无客户端时 `check` 返回 `status-blocked`（`precheckFailed=['doctor']`），**仍会落一份 `status-blocked` 的 `inspect.json`（不是有效检查结果）**，`plan` 会拒绝它。所以"八步闭环"在有客户端环境才完整；无客户端请先跑五步纯本地链路，或直接跑下方十二套回归。**另注**：`inspect` 子命令只是把 `inspect` 状态写入审批链（`state.py append`），**真正的产品检查是 `check`**，别单跑 `inspect` 就以为查过板子。
+**哪几步需客户端（无 `lceda-pro` 时）**：`init / inspect / plan / approve / log` 五步纯本地可跑（CI 覆盖 `init / inspect / plan / approve` 四步的真实执行；`log` 只有 `--help` 用例，不做端到端执行）；`check / apply / verify` 三步需要嘉立创客户端会话——无客户端时 `check` 返回 `status-blocked`（`precheckFailed=['doctor']`），**仍会落一份 `status-blocked` 的 `inspect.json`（不是有效检查结果）**，`plan` 会拒绝它。所以"八步闭环"在有客户端环境才完整；无客户端请先跑五步纯本地链路，或直接跑下方十三套回归。**另注**：`inspect` 子命令只是把 `inspect` 状态写入审批链（`state.py append`），**真正的产品检查是 `check`**，别单跑 `inspect` 就以为查过板子。
 
 > 外部审批锚定：`approve` 的 `--approval-source` 支持 `external-ticket`，配合下方「外部审批锚定」做法把哈希锚到 issue/commit；`plan/log` 不需要客户端，可任意环境运行，`check` 无客户端时只能产出无效的 `status-blocked` 结果。
 
@@ -223,14 +232,15 @@ python tests/state_checks.py                                     # 44 项状态/
 python tests/report_checks.py                                    # 92 项报告回归断言（含前后证据对照卡片 + 根因/环境变更展示 + 供应链演示区块）
 python tests/apply_checks.py                                     # 23 项 apply 回归
 python tests/silk_checks.py                                      # 46 项 DFM-SLK 回归（无需客户端）
-python tests/cli_checks.py                                       # 91 项独立 CLI（路由/防后门/help/端到端/自检证据驱动）
+python tests/cli_checks.py                                       # 111 项独立 CLI（路由/防后门/help/端到端/自检证据驱动）
 python tests/plan_checks.py                                      # 61 项执行能力标注/报告分区/防伪造回归
 python tests/interface_checks.py                                 # 50 项接口级规则/证据卡片/stale 标记回归
 python tests/pcb_ops_checks.py                                   # 59 项三个 PCB op/落盘判据/防伪造回归
 python tests/restore_checks.py                                   # 34 项失败回滚三方比对/用户修改保留/字节级判据回归
 python tests/evidence_gate_checks.py                              # 28 项证据引用门禁/无引用降级/不进审批流回归
 python tests/supply_candidates_checks.py                          # 63 项供应链演示快照/候选提案/不可执行红线回归
-python install/selftest.py --run-tests                            # 安装自检（含以上十二套 + Skill/指针/规则校验，输出 ok:true）
+python tests/validate_rules_checks.py                             # 21 项规则表/状态转换矩阵确定性校验（防规则漂移与合成数据越界）
+python install/selftest.py --run-tests                            # 安装自检（含以上十三套 + Skill/指针/规则校验，输出 ok:true）
 ```
 
 #### CI 覆盖范围（自动）与需本地客户端的环境（手动）
@@ -581,7 +591,7 @@ node scripts/eda.js run --dir <project>.eprj3 --file export.js --pcb --save
 - [x] 工程数据路线拍板（本地 `.eprj3`）
 - [x] 仓库脚手架与记录归档
 - [x] 只读检查器（规则引擎部分，含 DFM/交付物检查）
-- [x] 改版 diff 生成与审批状态机（7 状态 + 哈希链，十二套自检 34/44/92/23/46/91/61/50/59/34/28/63 项全通过，CI 自动跑）
+- [x] 改版 diff 生成与审批状态机（7 状态 + 哈希链，十三套自检 34/44/92/23/46/111/61/50/59/34/28/63 项全通过，CI 自动跑）
 - [x] 写入白名单与快照 + 失败三方比对恢复（byte-exact 回滚、保留用户手动修改）
 - [x] ≥3 个可运行测试案例（真实工程实跑）
 - [x] **边界决定：不引入 LLM 语义层**（需求一致性由宿主/人工判断，见「生态定位与边界」；保住离线、确定性、零 token 成本）
@@ -632,6 +642,7 @@ scripts/
 ├── supply_candidates.py      # 供应链最小演示数据集候选提案（DEMO- 占位/不可执行/不进判定）
 ├── decap.py                  # 去耦建议（suggest-only）+ 安全手动清单
 ├── report.py                 # 证据 JSON → 单页 HTML 报告（只读，含待确认+审批时间线+接口证据卡片+前后证据对照卡片+供应链演示区块）
+├── validate_rules.py         # 规则表与状态转换矩阵确定性校验 CLI（只读，输出单个 JSON）
 └── _drc_probe.js             # 客户端 DRC 探测（供 eda.js run 执行）
 tests/
 ├── case1.md ~ case4.md       # 四个可运行案例（case4 为 replacePart 实测）
@@ -640,13 +651,14 @@ tests/
 ├── report_checks.py          # 报告诚信/健壮性回归（92 项，含丝印/DFM 渲染 + 前后证据对照卡片 + 根因/环境变更展示 + 供应链演示区块；执行能力分区断言在 plan_checks）
 ├── apply_checks.py           # apply 白名单/replacePart 回归（23 项）
 ├── silk_checks.py            # DFM-SLK + DFM 几何测量回归（46 项，纯本地无客户端）
-├── cli_checks.py             # 独立 CLI + 安装自检回归（91 项）
+├── cli_checks.py             # 独立 CLI + 安装自检回归（111 项）
 ├── plan_checks.py            # 执行能力标注/报告分区/防伪造（61 项，含报告分区三态与防 diff 伪造断言）
 ├── interface_checks.py       # 接口级规则/证据卡片/stale 标记（50 项）
 ├── pcb_ops_checks.py         # 三个 PCB 解锁 op + 落盘判据 + 防伪造（59 项）
 ├── restore_checks.py         # 失败三方比对恢复 + 用户修改保留 + 字节级判据（34 项）
 ├── evidence_gate_checks.py   # 证据引用门禁/无引用降级/不进审批流（28 项）
 ├── supply_candidates_checks.py # 供应链演示快照/候选提案/不可执行红线（63 项）
+├── validate_rules_checks.py  # 规则表/状态转换矩阵校验正反用例（21 项）
 └── evidence/                 # 运行证据（含成功链与各轮失败归档，JSON 文本）
 ```
 
@@ -719,13 +731,14 @@ python tests/state_checks.py                                     # 状态机/门
 python tests/report_checks.py                                    # 报告诚信/健壮性回归（92 项，含前后证据对照卡片 + 根因/环境变更 + 供应链演示区块）
 python tests/apply_checks.py                                     # apply 白名单/replacePart 回归（23 项）
 python tests/silk_checks.py                                      # DFM-SLK + DFM 几何测量回归（46 项，无需客户端）
-python tests/cli_checks.py                                       # 独立 CLI + 安装自检回归（91 项）
+python tests/cli_checks.py                                       # 独立 CLI + 安装自检回归（111 项）
 python tests/plan_checks.py                                      # 执行能力标注/报告分区/防伪造（61 项）
 python tests/interface_checks.py                                 # 接口级规则 + 证据卡片 + stale 标记（50 项）
 python tests/pcb_ops_checks.py                                   # 三个 PCB op + 落盘判据 + 防伪造（59 项）
 python tests/restore_checks.py                                   # 失败三方比对恢复 + 用户修改保留 + 字节级判据（34 项）
 python tests/evidence_gate_checks.py                              # 证据引用门禁/无引用降级/不进审批流（28 项）
 python tests/supply_candidates_checks.py                          # 供应链演示快照/候选提案/不可执行红线（63 项）
+python tests/validate_rules_checks.py                             # 规则表/状态转换矩阵校验正反用例（21 项）
 python -m py_compile scripts/*.py jlc-review.py                   # 脚本语法（bash/Git Bash；PowerShell 不展开 *，需逐个列出）
 ```
 

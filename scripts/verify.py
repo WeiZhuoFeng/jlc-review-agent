@@ -78,7 +78,7 @@ def evidence_arg(path: str) -> str:
 
 
 def main(argv=None) -> int:
-    p = argparse.ArgumentParser(description='verify 阶段：客户端 DRC 复验')
+    p = argparse.ArgumentParser(description='verify 阶段：客户端 DRC 复验', allow_abbrev=False)
     p.add_argument('--log', required=True)
     p.add_argument('--project', required=True)
     p.add_argument('--out', required=True)

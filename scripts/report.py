@@ -899,7 +899,7 @@ def build_html(inspect, diff, verify, log, pending, sources, apply_summary=None,
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="把审查证据渲染成单页 HTML 报告")
+    ap = argparse.ArgumentParser(description="把审查证据渲染成单页 HTML 报告", allow_abbrev=False)
     ap.add_argument("--inspect", help="inspect.json 路径")
     ap.add_argument("--diff", help="diff.json 路径")
     ap.add_argument("--verify", help="verify.json 路径")

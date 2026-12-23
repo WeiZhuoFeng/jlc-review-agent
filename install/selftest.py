@@ -6,11 +6,11 @@
   1. 仓库侧交付物齐全（Skill 源、规则、schema、脚本、测试、启动提示词）；
   2. WorkBuddy 用户级技能目录已安装 SKILL.md / reference / _repo-pointer.json，
      且指针指回当前仓库（避免规则与代码双份事实来源）；
-  3. 可选跑十二套纯本地回归（--run-tests），并给出逐套退出码。
+  3. 可选跑十三套纯本地回归（--run-tests），并给出逐套退出码。
 
 用法：
   python install/selftest.py
-  python install/selftest.py --run-tests        # 连带跑十二套回归
+  python install/selftest.py --run-tests        # 连带跑十三套回归
   python install/selftest.py --skill-dir /path/to/skills/reviews --out evidence.json
 
 输出：stdout 是 JSON（含 ok / checks / ts）；--out 同时落盘同一份 JSON。
@@ -55,6 +55,7 @@ TEST_SUITES = (
     ('restore', []),
     ('evidence_gate', []),
     ('supply_candidates', []),
+    ('validate_rules', []),
 )
 
 
@@ -201,7 +202,7 @@ def main(argv=None) -> int:
         os.path.abspath(__file__))), help='仓库根（默认取脚本上级目录）')
     parser.add_argument('--skill-dir', default=default_skill_dir(),
                         help='已安装 Skill 目录（默认 ~/.workbuddy/skills/reviews）')
-    parser.add_argument('--run-tests', action='store_true', help='连带跑十二套本地回归')
+    parser.add_argument('--run-tests', action='store_true', help='连带跑十三套本地回归')
     parser.add_argument('--out', help='把 JSON 结果同时写到该路径')
     args = parser.parse_args(argv)
 

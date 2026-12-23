@@ -51,6 +51,70 @@ ROUTES = {
 FORBIDDEN_FLAGS = {'--force', '--yes', '--skip-approve', '--no-verify',
                    '--no-approve', '--auto-approve'}
 
+# 允许重复出现的参数（action='append'）。其余单值参数一旦重复，wrapper 校验的
+# 可能是第一个、argparse 取的却是最后一个，会造成门禁与落盘不一致（评审 P2）。
+REPEATABLE_FLAGS = {'--evidence'}
+
+# 子命令独立帮助：只列用户该填的参数，不转发底层 state.py 的 --state/--from
+# 等内部参数，避免"帮助泄漏实现且真正需要的参数反而不直观"（评审 P2）。
+SUBCOMMAND_HELP = {
+    'init': """usage: jlc-review.py init --log <log.json> --project-path <rel.eprj3> --name <name>
+
+初始化审批链（首条记录为 inspect）。纯本地，不碰工程。
+  --log           审批日志路径
+  --project-path  仓库内相对工程路径，如 examples/li-ion-555-breathing.eprj3
+  --name          工程名
+""",
+    'check': """usage: jlc-review.py check --project <工程.eprj3> --out <证据目录> [--client lceda-pro] [--json]
+
+只读检查并落盘 inspect.json（权威判定需客户端会话）。
+  --project   本地 .eprj3 工程路径（文件夹）
+  --out       证据输出目录
+  --client    客户端命令，默认探测 lceda-pro
+  --json      精简 JSON 输出
+""",
+    'inspect': """usage: jlc-review.py inspect --log <log.json> --actor agent:<id> --target-kind project --target-ref <name>
+
+向审批链追加 inspect 状态（真正的产品检查是 check 子命令）。
+  --log / --actor / --target-kind / --target-ref  必填
+  [--note <说明>]  可选备注
+""",
+    'plan': """usage: jlc-review.py plan --inspect <inspect.json> --out <目录> --log <log.json> --actor agent:<id> [--proposal <json>]
+
+基于有效 inspect.json 生成改版方案并进入 await_confirm；工程零改动。
+  --inspect    check 产出的 inspect.json
+  --out        方案输出目录（diff.json / report.html）
+  --log        审批日志
+  --actor      执行主体，如 agent:me
+  --proposal   可选的人工变更清单；无此文件时仅对有机器可验证引用的 finding 出方案
+""",
+    'approve': """usage: jlc-review.py approve --log <log.json> --diff-hash sha256:<64hex> --actor human:<id> --approval-source human-cli --target-kind project --target-ref <name>
+
+人工批准已审阅的 diff（格式约束，无身份认证；防漏批不防伪造批准）。
+  --diff-hash        必须取自已审阅的 diff.json 中的 diffHash
+  --actor            必须 human:<id>，禁止 agent 自批
+  --approval-source  human-chat / human-cli / human-ui / external-ticket
+  --target-kind / --target-ref  审批目标
+  [--approved-by <human:id>]    可选，缺省用 --actor
+""",
+    'apply': """usage: jlc-review.py apply --log <log.json> --diff <diff.json> --project <工程> --snapshot <快照目录> --actor agent:<id>
+
+在显式人工批准后执行白名单写入，失败按三方快照字节级恢复。
+  --log / --diff / --project / --snapshot / --actor  必填
+""",
+    'verify': """usage: jlc-review.py verify --log <log.json> --project <工程> --out <目录> --actor agent:<id>
+
+写入后复验（网表比对 + 客户端 DRC），失败回溯触发它的 apply 条目。
+  --log / --project / --out / --actor  必填
+""",
+    'log': """usage: jlc-review.py log --log <log.json> [--verify-evidence]
+
+校验审批链的只追加性、哈希链、上下文 stale 与环境变更提示。
+  --log              审批日志
+  --verify-evidence  同时重算每条 evidence 文件的 sha256
+""",
+}
+
 # 每个子命令成功后的「下一步」提示（写到 stderr，不污染底层脚本的 JSON 输出）。
 NEXT_HINT = {
     'init':    '审批链已初始化。下一步跑 inspect 写入首个状态。',
@@ -102,6 +166,21 @@ def build_command(argv: list[str]) -> list[str]:
         if token.split('=', 1)[0] in FORBIDDEN_FLAGS:
             raise CliError('CLI 禁止跳过类参数 %s（审批门禁见 state.py）' % token)
 
+    # 重复单值参数会让 wrapper 校验与 argparse 取值不一致（例如 approve 重复
+    # --actor 时校验第一个、落盘最后一个），统一在 CLI 层拒绝。
+    counts: dict[str, int] = {}
+    for token in rest:
+        if not token.startswith('--'):
+            continue
+        flag = token.split('=', 1)[0]
+        if flag in REPEATABLE_FLAGS:
+            continue
+        counts[flag] = counts.get(flag, 0) + 1
+    dupes = [f for f, n in counts.items() if n > 1]
+    if dupes:
+        raise CliError('重复的单值参数：%s（同一参数只能传一次；可重复参数：%s）'
+                       % (', '.join(dupes), ', '.join(sorted(REPEATABLE_FLAGS))))
+
     script, prefix = ROUTES[sub]
     script_path = os.path.join(SCRIPTS, script)
     if not os.path.isfile(script_path):
@@ -137,24 +216,12 @@ def main(argv=None) -> int:
         print(__doc__)
         return 0
 
-    # 子命令级 --help：转发到**对应的底层子命令**，且**先于**门禁检查。
-    # 1) 否则 approve --help 会因缺 --actor/diff-hash 被门禁拦下 exit 2（第二轮 P1-1）。
-    # 2) init/inspect/approve/log 复用 state.py，若只发 `state.py --help` 只看到
-    #    顶层 {init,append,check} 列表，看不到本子命令的参数（第三轮 P2-1）。
-    #    prefix[0] 正好是 state.py 的子命令名（init/append/check）；无 prefix 的
-    #    check/plan/apply/verify 则直接发 `script --help`。
+    # 子命令级 --help：先于门禁，打印本子命令的独立帮助。
+    # 不转发到底层 state.py append --help，避免泄漏 --state/--from 等内部参数。
     want_help = any(t in ('-h', '--help') for t in argv[1:])
     if want_help and argv[0] in ROUTES:
-        script, prefix = ROUTES[argv[0]]
-        cmd = [sys.executable, os.path.join(SCRIPTS, script)]
-        if prefix and not prefix[0].startswith('-'):
-            cmd.append(prefix[0])  # state.py 的 init / append / check
-        cmd.append('--help')
-        try:
-            return subprocess.run(cmd).returncode
-        except OSError as exc:
-            print('jlc-review: 无法启动底层脚本：%s' % exc, file=sys.stderr)
-            return 2
+        print(SUBCOMMAND_HELP[argv[0]], end='')
+        return 0
 
     try:
         cmd = build_command(argv)

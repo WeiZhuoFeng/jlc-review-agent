@@ -344,7 +344,7 @@ def detect(project: str, rules_path: str | None = None,
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(description='本地丝印压焊盘检测（DFM-SLK）')
+    ap = argparse.ArgumentParser(description='本地丝印压焊盘检测（DFM-SLK）', allow_abbrev=False)
     ap.add_argument('--project', required=True, help='.eprj3 工程目录')
     ap.add_argument('--rules', default=os.path.join(REPO_ROOT, 'rules', 'dfm.json'))
     ap.add_argument('--threshold', type=float, default=None, help='覆盖 silkscreenToPad 阈值(mil)')

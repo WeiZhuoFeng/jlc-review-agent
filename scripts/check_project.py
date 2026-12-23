@@ -220,7 +220,7 @@ def collect_deliverables(project: str) -> dict:
 
 # --------------------------------------------------------------------------
 def main(argv=None) -> int:
-    p = argparse.ArgumentParser(description='inspect 阶段：只读检查并落盘证据')
+    p = argparse.ArgumentParser(description='inspect 阶段：只读检查并落盘证据', allow_abbrev=False)
     p.add_argument('--project', required=True, help='本地 .eprj3 文件夹路径')
     p.add_argument('--out', required=True, help='证据输出目录')
     p.add_argument('--bridge', default=None, help='easyeda-eprj3 的 eda.js 路径')

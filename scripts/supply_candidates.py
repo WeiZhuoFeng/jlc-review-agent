@@ -196,7 +196,7 @@ def build_demo_proposals(inspect: dict, rules_dir: str) -> dict:
 
 
 def main(argv=None) -> int:
-    p = argparse.ArgumentParser(description='供应链最小演示数据集候选提案（只读展示）')
+    p = argparse.ArgumentParser(description='供应链最小演示数据集候选提案（只读展示）', allow_abbrev=False)
     p.add_argument('--rules-dir', default='rules')
     p.add_argument('--inspect', default=None, help='inspect.json 路径（用于匹配工程器件）')
     args = p.parse_args(argv)

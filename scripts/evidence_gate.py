@@ -131,7 +131,7 @@ def supported_finding_keys(inspect: dict) -> set:
 
 
 def main(argv=None) -> int:
-    p = argparse.ArgumentParser(description='证据引用门禁：无引用 finding 降级、不进审批流')
+    p = argparse.ArgumentParser(description='证据引用门禁：无引用 finding 降级、不进审批流', allow_abbrev=False)
     p.add_argument('--inspect', required=True, help='inspect.json 路径')
     p.add_argument('--out', required=True, help='门禁报告落盘路径')
     args = p.parse_args(argv)

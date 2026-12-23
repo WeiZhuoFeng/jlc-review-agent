@@ -104,6 +104,26 @@ def test_no_backdoor():
            '禁止跳过类参数', '拒绝 --force=value 形式')
 
 
+def test_duplicate_single_value_flags():
+    """重复单值参数必须拒绝，避免 wrapper 校验与 argparse 取值不一致（评审 P2）。"""
+    raises(lambda: cli.build_command(['approve', '--actor', 'human:alice',
+                                      '--actor', 'agent:me', '--diff-hash', 'sha256:' + 'a' * 64,
+                                      '--approval-source', 'human-cli',
+                                      '--target-kind', 'project', '--target-ref', 'd']),
+           '重复的单值参数', '重复 --actor 被拒（防校验与落盘不一致）')
+    raises(lambda: cli.build_command(['approve', '--actor=human:alice',
+                                      '--actor', 'agent:me', '--diff-hash', 'sha256:' + 'a' * 64,
+                                      '--approval-source', 'human-cli',
+                                      '--target-kind', 'project', '--target-ref', 'd']),
+           '重复的单值参数', '--flag=value 与 --flag value 混用重复也被拒')
+    # append 型参数 --evidence 允许重复
+    cmd = cli.build_command(['inspect', '--log', 'x.json', '--actor', 'agent:me',
+                             '--target-kind', 'project', '--target-ref', 'd',
+                             '--evidence', 'file:a.json:sha256:' + 'a' * 64,
+                             '--evidence', 'file:b.json:sha256:' + 'b' * 64])
+    check(cmd.count('--evidence') == 2, '--evidence 可重复传入')
+
+
 def test_approve_gate():
     base = ['approve', '--diff-hash', 'sha256:' + 'a' * 64,
             '--approval-source', 'human-cli',
@@ -180,11 +200,28 @@ def test_help_examples_runnable():
 
 
 def test_subcommand_help():
-    """子命令级 --help 必须先于门禁，exit 0 且打印参数说明。"""
+    """子命令级 --help 必须先于门禁，exit 0，且不泄漏底层内部参数。"""
     for sub in ('approve', 'check', 'plan', 'init', 'inspect', 'apply', 'verify', 'log'):
         r = run_cli(sub, '--help')
         check(r.returncode == 0, '%s --help 退出码 0（未被门禁拦截）' % sub)
         check('usage:' in r.stdout.lower(), '%s --help 打印了用法' % sub)
+        check('jlc-review.py %s' % sub in r.stdout, '%s --help 打印本子命令用法' % sub)
+    approve_help = run_cli('approve', '--help').stdout
+    for internal in ('--state', '--from', 'state.py append'):
+        check(internal not in approve_help, 'approve --help 不泄漏内部实现 %s' % internal)
+    for needed in ('--diff-hash', '--actor', '--approval-source', '--target-kind'):
+        check(needed in approve_help, 'approve --help 含必要参数 %s' % needed)
+
+
+def test_no_abbreviated_flags():
+    """底层 argparse 禁用缩写匹配，避免 --lo 等歧义参数静默命中 --log。"""
+    r = subprocess.run([sys.executable, os.path.join(ROOT, 'scripts', 'state.py'),
+                        'check', '--lo', 'x.json'], capture_output=True, text=True,
+                       encoding='utf-8', errors='replace')
+    out = r.stdout + r.stderr
+    check(r.returncode != 0, 'state.py 拒绝缩写参数 --lo')
+    check('required: --log' in out and '日志不存在' not in out,
+          '缩写参数 --lo 未被静默解析成 --log')
 
 
 def test_approve_missing_args():
@@ -339,11 +376,13 @@ def main():
     test_passthrough()
     test_fixed_prefix()
     test_no_backdoor()
+    test_duplicate_single_value_flags()
     test_approve_gate()
     test_unknown_sub()
     test_stdlib_only()
     test_help_examples_runnable()
     test_subcommand_help()
+    test_no_abbreviated_flags()
     test_approve_missing_args()
     test_end_to_end_chain()
     print('CLI CHECKS PASSED (%d checks)' % CHECKS)

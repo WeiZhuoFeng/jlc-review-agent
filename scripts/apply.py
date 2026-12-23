@@ -1045,7 +1045,7 @@ def _evidence_relpath(path: str) -> str:
 # --------------------------------------------------------------------------
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(
-        description='apply 阶段（无跳过审批的参数；批准只认落盘记录）')
+        description='apply 阶段（无跳过审批的参数；批准只认落盘记录）', allow_abbrev=False)
     p.add_argument('--log', required=True)
     p.add_argument('--diff', required=True)
     p.add_argument('--project', required=True)

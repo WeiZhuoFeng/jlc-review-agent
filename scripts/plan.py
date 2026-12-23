@@ -180,7 +180,7 @@ def build_changes(inspect: dict, proposal: dict | None) -> list:
 
 
 def main(argv=None) -> int:
-    p = argparse.ArgumentParser(description='plan 阶段：生成改版方案并进入 await_confirm')
+    p = argparse.ArgumentParser(description='plan 阶段：生成改版方案并进入 await_confirm', allow_abbrev=False)
     p.add_argument('--inspect', required=True, help='inspect.json 路径')
     p.add_argument('--out', required=True, help='diff 与证据输出目录')
     p.add_argument('--log', required=True, help='decision-log.json 路径')

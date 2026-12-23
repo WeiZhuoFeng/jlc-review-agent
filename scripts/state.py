@@ -533,16 +533,16 @@ def cmd_check(args) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(description='审批链状态机与哈希链校验')
+    p = argparse.ArgumentParser(description='审批链状态机与哈希链校验', allow_abbrev=False)
     sub = p.add_subparsers(dest='cmd', required=True)
 
-    i = sub.add_parser('init', help='初始化 decision-log')
+    i = sub.add_parser('init', help='初始化 decision-log', allow_abbrev=False)
     i.add_argument('--log', required=True)
     i.add_argument('--project-path', required=True, help='仓库内相对路径')
     i.add_argument('--name', required=True)
     i.set_defaults(func=cmd_init)
 
-    a = sub.add_parser('append', help='追加一条状态记录')
+    a = sub.add_parser('append', help='追加一条状态记录', allow_abbrev=False)
     a.add_argument('--log', required=True)
     a.add_argument('--schema', default=DEFAULT_SCHEMA)
     a.add_argument('--state', required=True)
@@ -561,18 +561,18 @@ def build_parser() -> argparse.ArgumentParser:
                         '可选，不新增状态、不改变转换表')
     a.set_defaults(func=cmd_append)
 
-    c = sub.add_parser('check', help='校验只追加与哈希链')
+    c = sub.add_parser('check', help='校验只追加与哈希链', allow_abbrev=False)
     c.add_argument('--log', required=True)
     c.add_argument('--schema', default=DEFAULT_SCHEMA)
     c.add_argument('--verify-evidence', action='store_true',
                    help='同时重算每条 evidence 文件的 sha256，核对是否匹配')
     c.set_defaults(func=cmd_check)
 
-    x = sub.add_parser('context', help='查看依赖上下文哈希与 stale 批准标记')
+    x = sub.add_parser('context', help='查看依赖上下文哈希与 stale 批准标记', allow_abbrev=False)
     x.add_argument('--log', required=True)
     x.set_defaults(func=cmd_context)
 
-    e = sub.add_parser('env', help='查看批准环境（hostname/tty）变更提示，只提示不判失败')
+    e = sub.add_parser('env', help='查看批准环境（hostname/tty）变更提示，只提示不判失败', allow_abbrev=False)
     e.add_argument('--log', required=True)
     e.set_defaults(func=cmd_env)
     return p

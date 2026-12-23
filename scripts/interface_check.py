@@ -578,7 +578,7 @@ def detect(netlist: dict | None, rules_path: str, overrides: dict | None = None)
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description='接口级确定性规则检查（只读网表）')
+    ap = argparse.ArgumentParser(description='接口级确定性规则检查（只读网表）', allow_abbrev=False)
     ap.add_argument('--netlist', help='网表 JSON；不提供则输出 indeterminate')
     ap.add_argument('--rules', default=os.path.join(REPO_ROOT, 'rules', 'interface.json'))
     ap.add_argument('--override', action='append', default=[], metavar='KEY=VALUE')
