@@ -252,6 +252,8 @@ python install/selftest.py --run-tests                            # 安装自检
 
 丝印、DFM 几何与 `pcb_ops_checks.py` 共用已入库的 `examples/li-ion-555-breathing.eprj3` 作 fixture（其 PCB 的 sha256 已作为断言写进 `silk_checks.py`，与历史 `case5` 为同一份），CI checkout 后能真跑 46/59 项，不会静默跳过造成假绿。新增的第 9 套用 fake 会话验证「API 返回成功但磁盘没变」必须报错，并用变异测试确认断言不是恒真；真实客户端端到端证据归档在 `tests/evidence/pcb-ops-unlock-2026-12-14/`，CI 不跑客户端。
 
+跨平台一致性：`.gitattributes` 设 `* -text`，禁止 Windows `core.autocrlf=true` 把仓库内的 LF 工程文件/fixture 转成 CRLF（否则字节级 sha256 漂移、误报「无解时文件未被改写」）；各可执行入口强制 UTF-8 输出，避免英文 Windows 的 cp1252 管道在打印 `ensure_ascii=False` 中文 JSON 时抛 `UnicodeEncodeError`。`state_checks.py` 已加 cp1252 回归用例锁住后者。
+
 ### 两个必读说明
 
 - **无 bridge 时输出 `indeterminate` 是正确行为，不是失败**：确定性判定要求 `doctor` 三项均正常；没有客户端会话时 Skill 会如实报"不可判定"，不会假装通过。
@@ -594,7 +596,7 @@ node scripts/eda.js run --dir <project>.eprj3 --file export.js --pcb --save
 - [x] 工程数据路线拍板（本地 `.eprj3`）
 - [x] 仓库脚手架与记录归档
 - [x] 只读检查器（规则引擎部分，含 DFM/交付物检查）
-- [x] 改版 diff 生成与审批状态机（7 状态 + 哈希链 + 环境前置失败保留批准，十三套自检 34/44/100/23/46/114/61/50/59/62/28/63/21 项全通过，CI 自动跑）
+- [x] 改版 diff 生成与审批状态机（7 状态 + 哈希链 + 环境前置失败保留批准，十三套自检 34/45/100/23/46/114/61/50/59/62/28/63/21 项全通过，CI 自动跑）
 - [x] 写入白名单与快照 + 失败三方比对恢复（byte-exact 回滚、保留用户手动修改）
 - [x] ≥3 个可运行测试案例（真实工程实跑）
 - [x] **边界决定：不引入 LLM 语义层**（需求一致性由宿主/人工判断，见「生态定位与边界」；保住离线、确定性、零 token 成本）
