@@ -8,7 +8,7 @@
 
 ## 项目简介
 
-一个接入 DSH（DeepSeek Harness）的硬件工程审查 Agent：在对话中读取嘉立创 EDA 专业版工程，先做**只读检查**（规则引擎 + LLM 语义分析），给出可审阅的**改版方案 diff**，经工程师**明确审批**后才执行白名单内的写入，写入后自动复验（网表比对 + DRC）。
+一个接入 DSH（DeepSeek Harness）的硬件工程审查 Agent：在对话中读取嘉立创 EDA 专业版工程，先做**只读检查**（**确定性规则引擎 + 证据引用门禁；代码零 LLM 依赖**，语义判断交给宿主或人工），给出可审阅的**改版方案 diff**，经工程师**明确审批**后才执行白名单内的写入，写入后自动复验（网表比对 + DRC）。
 
 核心取向是**人在回路**：Agent 不替工程师拍板，只负责把「哪里有问题、建议怎么改、改完验证了什么」讲清楚，把决定权留在人手上。
 
@@ -21,13 +21,13 @@
 | # | 立项目标 | 验收标准 | 当前状态 | 证据 |
 |---|---|---|---|---|
 | 1 | 人在回路审查 Agent：检查→方案→审批→改版→复验 | 自然语言发起检查，输出带证据的问题清单与 diff，审批后才改，改完自动复验 | ✅ **达成**：核心闭环全链实测通过（打通时 3 个入库 op：setNoConnect / importChanges / replacePart，现为 7 个），`verify` 拿到 `passed:true` 且重开不回退；`sch.addDecap` 只出建议、`sch.fixNetLabel` 仍为占位，属已知限制；方案在审批前按执行能力分区标注，独立 CLI 不依赖宿主加载 | [闭环已打通](#闭环已打通2026-12-09)、[case3](tests/case3.md) |
-| 2 | 检查范围：DRC / DFM / 供应链 / 叠层阻抗 / 需求一致性 | 每项有判定依据；确定性项走规则、语义项走 LLM；证据落盘 | ✅ 达成：五项判定依据齐备（3 份规则表 + 语义层契约 + 证据落盘）；DRC/DFM 有实测证据，供应链/叠层缺真实输入时按规则输出 `indeterminate`（非失败，不推测） | [rules/](rules/)、[判定来源](skills/review/SKILL.md)、[证据目录](tests/evidence/) |
+| 2 | 检查范围：DRC / DFM / 供应链 / 叠层阻抗 / 需求一致性 | 每项有判定依据；确定性项走规则、语义项走 LLM；证据落盘 | ✅ 达成（**口径已调整**：不引入 LLM 语义层，需求一致性由宿主/人工判断，见[边界决定](#boundary-decisions)）：五项判定依据齐备（3 份规则表 + 证据引用门禁 + 证据落盘）；DRC/DFM 有实测证据，供应链/叠层缺真实输入时按规则输出 `indeterminate`（非失败，不推测） | [rules/](rules/)、[判定来源](skills/review/SKILL.md)、[证据目录](tests/evidence/) |
 | 3 | 改版边界：原理图级 + PCB 局部；禁止全自动布局布线与从零生成整板 | 写操作白名单机器可读，列表外一律拒绝 | ✅ 完成 | [apply.py](scripts/apply.py)、[SKILL.md](skills/review/SKILL.md) |
 | 4 | 审批门禁：显式批准、落盘可审计、可回滚 | 未批准零改动；无跳过参数；哈希链可发现朴素改写；改前快照 + 失败三方比对恢复（只回滚 agent 写入态、保留用户手动微调、证据不全标不可判定不回滚）。**无密钥哈希链不防有权重写**，见 FAQ | ✅ 完成并通过门禁回归 | [case3](tests/case3.md)、[schema](.review/decision-log.schema.json) |
 | 5 | EDA 接入：本地 `.eprj3` + CLI + 官方 API | 不依赖云端工程；DRC 只认客户端结果 | ✅ 完成 | 见下方「工程数据决策」节 |
 | 6 | 平台无关：同一份 SKILL.md 跨宿主可用 | 不调用宿主专有 API、无机器绝对路径 | ✅ 完成 | [SKILL.md](skills/review/SKILL.md) 第 7 节 |
 | 7 | 开源交付物：公开仓库 + 连续 commit + 中文 README + ≥3 案例 | 仓库公开、从立项起连续 commit、README 含安装/运行/预期、3 案例可跑 | ✅ 完成（自 2026-12-08 立项起连续 commit；数量随迭代增长，详见 git log） | 本文件、[DEVLOG.md](DEVLOG.md)、[tests/](tests/) |
-| 8 | 模型验证：基于 DSH（DeepSeek）运行全部案例 | 记录模型版本、运行命令与结果 | ✅ 完成（DeepSeek-V4.1-Flash） | [三个案例](#测试案例与预期结果)、DEVLOG.md |
+| 8 | 模型验证：基于 DSH（DeepSeek）运行全部案例 | 记录模型版本、运行命令与结果 | ✅ 完成（宿主模型 DeepSeek-V4.1-Flash；**这是宿主运行记录，本仓库脚本本身不调用任何 LLM API**，不依赖特定模型） | [三个案例](#测试案例与预期结果)、DEVLOG.md |
 
 > 目标 1 核心闭环已打通，唯一未实装的 `sch.fixNetLabel`（另 `sch.addDecap` 仅建议）如实列为已知限制；目标 2 的五项判定依据齐备，其中供应链/叠层缺真实输入时按规则输出 `indeterminate`（**有判定依据但不猜测**，非失败、非隐瞒），详见「已知限制」。其余目标均可按表中证据核验。
 
@@ -150,13 +150,15 @@ lceda-pro doctor
 
 没有本地工程可用嘉立创 EDA 专业版打开后另存为本地，或用官方 `easyeda-eprj3` skill 由 `design.json` 构造。Agent 按 `inspect → plan → await_confirm → apply → verify` 走、在确认处停下等你批准的完整流程，见下面[路径 A：对话式](#路径-a对话式主用法)。
 
-### 常见坑
+### 常见坑与故障排查
 
-- `lceda-pro` 不在 PATH：把命令换成客户端安装目录下的全路径
-- 没有可用客户端会话时输出 `indeterminate` 是**正确行为**，不是失败；`doctor` 三项全绿才有确定结论
+- **API 参考（唯一事实来源）**：所有 EDA 调用名与参数一律查 [`skills/review/reference/api-names.md`](skills/review/reference/api-names.md)；`SKILL.md` 不内联 API 拼写
+- **客户端连接失败**：先跑 `lceda-pro doctor`，要求 `ok:true` / `connected:true` / `versionMatch:true`。`connected:false` 说明没有可用的客户端会话——启动嘉立创 EDA 专业版并打开一个工程窗口；`lceda-pro` 不在 PATH 则换成客户端安装目录下的全路径；版本不匹配则升级客户端（CLI 内置于 ≥ 4.1.70 的专业版）
+- **常见判定与错误码**：`indeterminate` = 缺可信输入（如客户端未开、供应链/叠层无数据），**不是失败也不是通过**，按诚信设计不猜测；`REPLACE_REJECTED` = 换料被内部容差判定拒绝，工程零改动，`libraryUuid` + `name` 必须由人工提供；`aborted` = 失败终态，附三方比对恢复报告（只回滚 agent 写入态、保留用户手动修改）
 - DRC 只认客户端结果，本地 `drc.js` 仅供参考
 - Windows 下 `$(command -v node)` 可能返回 `/c/.../node` 形式，Python 不认，脚本里直接写 `node.exe` 绝对路径
 - `importChanges` / `save()` 返回 `true` 不算落盘，成功看磁盘 sha/size 是否真的变了
+- **证据文件怎么读**：`inspect.json` / `diff.json` / `verify.json` / `decision-log.json` 等各文件含义与哈希链说明见下面[「证据与记录」](#证据与记录)；HTML 报告的证据对照卡片见同节
 
 ## 如何调用审查 Skill
 
@@ -296,6 +298,7 @@ python install/selftest.py --run-tests                            # 安装自检
 | `copper-pilot`（CLI/MCP） | `ask`（只读）/`plan`（只提议不应用）/`run`（才写）+ Manual/Auto/YOLO 审批门禁 | **同构佐证**：其审批模型与本作品 `inspect→plan→apply` 高度一致，说明"可写入 + 审批门禁"是被生态验证的方向 |
 | `DRCY`（ACM 10.1145/3786335.3813218）、`Werkon`（ACM 10.1145/3829333.3847927） | 学术/大厂产物：多智能体逐引脚读数据手册做语义审查、evidence-guided backtracking；重资产、需外部数据管线 | **不照搬**：本作品零 LLM 依赖、离线可复现；只借鉴"证据可验证""根因可回溯"理念（对应 `evidence_gate.py` 与 `triggeredBy`） |
 
+<a id="boundary-decisions"></a>
 **据此作出三条边界决定**（避免为了对标而过度承诺）：
 1. **不引入 LLM 语义层**：本作品的核心取舍是离线、确定性、零 token 成本、可复现。语义判断交给官方 Skill 或人工，本作品不重复建设。
 2. **不做数据手册规格核对**：那是 DRCY 式外部数据管线的重活（评审自身也建议后置）；本作品的"审查深度"止于确定性拓扑/参数与证据引用门禁。
@@ -328,7 +331,7 @@ python install/selftest.py --run-tests                            # 安装自检
 | PCB 局部几何 | 三个解锁 op：丝印避让 / 板框折线 / 禁布区域 | — | 批准后按白名单写入，一律以磁盘 sha/size 变化判落盘；`silkAvoid` 另需 `pcb_silk.detect()` 复检违规数下降 |
 | 供应链 | — | 可贴片性 | `indeterminate` + 附采集指引，不猜 C 号 |
 | 叠层 / 阻抗 | — | 与目标值对照 | `indeterminate`，需工程先声明叠层 |
-| 需求一致性 | — | 语义层 | 框架就绪，LLM 语义审查层未实装 |
+| 需求一致性 | — | 由宿主/人工做语义判断 | **不自动判定**：按[边界决定](#boundary-decisions)不引入 LLM 层，避免离线可复现性被 token 成本与外部依赖破坏 |
 
 ## 5 分钟快速体验（不用自己的板）
 
@@ -581,7 +584,7 @@ node scripts/eda.js run --dir <project>.eprj3 --file export.js --pcb --save
 - [x] 改版 diff 生成与审批状态机（7 状态 + 哈希链，十二套自检 34/44/92/23/46/89/61/50/59/34/28/63 项全通过，CI 自动跑）
 - [x] 写入白名单与快照 + 失败三方比对恢复（byte-exact 回滚、保留用户手动修改）
 - [x] ≥3 个可运行测试案例（真实工程实跑）
-- [ ] LLM 语义审查层（需求一致性判定）
+- [x] **边界决定：不引入 LLM 语义层**（需求一致性由宿主/人工判断，见「生态定位与边界」；保住离线、确定性、零 token 成本）
 - [x] 写入白名单接真实 EDA + 网表同步（Import Changes），打通复验闭环（2026-12-09，`passed:true`）
 - [x] 证据可视化：HTML 审查报告 + 待人工确认区块 + 审批链时间线 + 实测数字 + 前后截图对照（2026-12-10）+ 前后证据对照卡片（结构化对照、非截图，2026-12-14）
 - [x] 一键安装脚本（路径自动探测）+ Skill 自动加载脚本（2026-12-10）
